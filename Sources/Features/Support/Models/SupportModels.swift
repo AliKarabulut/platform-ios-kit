@@ -85,6 +85,8 @@ nonisolated enum ReportTargetType: String, Codable, CaseIterable, Sendable {
     case translation
     case dictionaryEntry = "dictionary_entry"
     case user
+    /// A published vocabulary item (no location, no selection).
+    case vocabularyItem = "vocabulary_item"
 }
 
 nonisolated struct ReportLocation: Codable, Equatable, Sendable {
