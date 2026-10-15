@@ -16,6 +16,10 @@ nonisolated enum RealtimeServerEvent: String, CaseIterable, Sendable {
     case gameChainWord = "game:chain_word"
     case gameEliminated = "game:eliminated"
     case gameFinished = "game:finished"
+    /// A picture word refused (the turn stays open); never carries the word.
+    case gameRejected = "game:rejected"
+    /// A finished match's rematch: who offered, until when, and the new match once all accepted.
+    case gameRematch = "game:rematch"
 }
 
 nonisolated enum RealtimeClientEvent: Equatable, Sendable {
@@ -36,6 +40,8 @@ nonisolated enum RealtimeClientEvent: Equatable, Sendable {
     case gameReady(matchID: String, ready: Bool)
     case gameAnswer(matchID: String, index: Int, optionIndex: Int?, text: String?)
     case gameLeave(matchID: String)
+    /// Offers a rematch of a finished match, or accepts the other players' offer.
+    case gameRematch(matchID: String)
 
     var name: String {
         switch self {
@@ -49,6 +55,7 @@ nonisolated enum RealtimeClientEvent: Equatable, Sendable {
         case .gameReady: "game:ready"
         case .gameAnswer: "game:answer"
         case .gameLeave: "game:leave"
+        case .gameRematch: "game:rematch"
         }
     }
 
@@ -75,7 +82,7 @@ nonisolated enum RealtimeClientEvent: Equatable, Sendable {
             return payload
         case let .gameArea(inside):
             return .object(["inside": .bool(inside)])
-        case let .gameJoin(matchID), let .gameLeave(matchID):
+        case let .gameJoin(matchID), let .gameLeave(matchID), let .gameRematch(matchID):
             return .object(["match_id": .string(matchID)])
         case let .gameReady(matchID, ready):
             return .object(["match_id": .string(matchID), "ready": .bool(ready)])
