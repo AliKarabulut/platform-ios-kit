@@ -53,18 +53,22 @@ nonisolated struct APIRequest<Response: Decodable & Sendable>: Sendable {
     let authorization: APIAuthorization
     let idempotencyKey: UUID?
     let automaticallyAddsIdempotencyKey: Bool
+    /// Overrides the client's timeout for this request (a large download); `nil` keeps it.
+    var timeoutInterval: TimeInterval?
 
     init(
         endpoint: APIEndpoint<Response>,
         authorization: APIAuthorization = .requiredBearer,
         idempotencyKey: UUID? = nil,
-        automaticallyAddsIdempotencyKey: Bool = true
+        automaticallyAddsIdempotencyKey: Bool = true,
+        timeoutInterval: TimeInterval? = nil
     ) {
         self.endpoint = endpoint
         body = nil
         self.authorization = authorization
         self.idempotencyKey = idempotencyKey
         self.automaticallyAddsIdempotencyKey = automaticallyAddsIdempotencyKey
+        self.timeoutInterval = timeoutInterval
     }
 
     init<Body: Encodable & Sendable>(

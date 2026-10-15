@@ -53,17 +53,39 @@ nonisolated final class APIClient: Sendable {
     func send<Response: Decodable & Sendable>(
         _ request: APIRequest<Response>
     ) async throws -> Response {
+        let (data, response) = try await exchangeObserving(request)
+        return try decodeSuccess(Response.self, data: data, statusCode: response.statusCode)
+    }
+
+    /// A raw body — a file the route answers instead of the success envelope (a data export, a
+    /// document). Sent like `send`: the same headers, one replay after a refreshed token, and an
+    /// error answer decoded as `BackendAPIError` and reported to the error observer (account
+    /// standing, session end). A 2xx answers its bytes and content type unchanged.
+    func download(_ request: APIRequest<NoContent>) async throws -> APIDownload {
+        let (data, response) = try await exchangeObserving(request)
+        return APIDownload(
+            data: data,
+            statusCode: response.statusCode,
+            contentType: response.value(forHTTPHeaderField: "Content-Type")
+        )
+    }
+
+    private func exchangeObserving<Response: Decodable & Sendable>(
+        _ request: APIRequest<Response>
+    ) async throws -> (Data, HTTPURLResponse) {
         do {
-            return try await sendObservingNothing(request)
+            return try await exchange(request)
         } catch let error as BackendAPIError {
             errorObserver?(error)
             throw error
         }
     }
 
-    private func sendObservingNothing<Response: Decodable & Sendable>(
+    /// Sends `request` and answers a 2xx response as it came; any other status is thrown as the
+    /// backend's error. A 401 is replayed once with a refreshed token.
+    private func exchange<Response: Decodable & Sendable>(
         _ request: APIRequest<Response>
-    ) async throws -> Response {
+    ) async throws -> (Data, HTTPURLResponse) {
         let url = try makeURL(for: request.endpoint)
         let accessToken = try await token(for: request.authorization)
         let idempotencyKey = request.idempotencyKey?.uuidString.lowercased()
@@ -109,11 +131,11 @@ nonisolated final class APIClient: Sendable {
         url: URL,
         accessToken: String?,
         idempotencyKey: String?
-    ) async throws -> Response {
+    ) async throws -> (Data, HTTPURLResponse) {
         let context = try await contextProvider()
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = request.endpoint.method.rawValue
-        urlRequest.timeoutInterval = timeoutInterval
+        urlRequest.timeoutInterval = request.timeoutInterval ?? timeoutInterval
         urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
         urlRequest.setValue(context.appID, forHTTPHeaderField: "X-App-ID")
         urlRequest.setValue(context.appVersion, forHTTPHeaderField: "X-App-Version")
@@ -157,11 +179,7 @@ nonisolated final class APIClient: Sendable {
         // path monitor reported wrongly.
         Task { @MainActor in NetworkMonitor.shared.serverReached() }
         if (200 ... 299).contains(httpResponse.statusCode) {
-            return try decodeSuccess(
-                Response.self,
-                data: data,
-                statusCode: httpResponse.statusCode
-            )
+            return (data, httpResponse)
         }
         throw try decodeError(data: data, statusCode: httpResponse.statusCode)
     }
@@ -249,6 +267,13 @@ nonisolated final class APIClient: Sendable {
             data: envelope.data
         )
     }
+}
+
+/// A raw response body (`APIClient.download`).
+nonisolated struct APIDownload: Equatable, Sendable {
+    let data: Data
+    let statusCode: Int
+    let contentType: String?
 }
 
 private nonisolated struct SuccessEnvelope<Response: Decodable & Sendable>: Decodable, Sendable {
