@@ -72,11 +72,31 @@ final class AppStrings: ObservableObject {
             return "other"
         case "fr", "pt":
             return n <= 1 ? "one" : "other"
-        case "ru", "uk", "hr":
+        case "ru", "uk":
             let mod10 = n % 10, mod100 = n % 100
             if mod10 == 1, mod100 != 11 { return "one" }
             if (2 ... 4).contains(mod10), !(12 ... 14).contains(mod100) { return "few" }
             return "many"
+        case "hr", "sr", "bs":
+            let mod10 = n % 10, mod100 = n % 100
+            if mod10 == 1, mod100 != 11 { return "one" }
+            if (2 ... 4).contains(mod10), !(12 ... 14).contains(mod100) { return "few" }
+            return "other"
+        case "ro":
+            if n == 1 { return "one" }
+            if n == 0 || (1 ... 19).contains(n % 100) { return "few" }
+            return "other"
+        case "sl":
+            switch n % 100 {
+            case 1: return "one"
+            case 2: return "two"
+            case 3, 4: return "few"
+            default: return "other"
+            }
+        case "he":
+            if n == 1 { return "one" }
+            if n == 2 { return "two" }
+            return "other"
         case "pl":
             let mod10 = n % 10, mod100 = n % 100
             if n == 1 { return "one" }
