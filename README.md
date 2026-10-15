@@ -56,7 +56,8 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
 
 ```
 Sources/
-  DesignSystem/   tokens, controls, AppScreen frame, bottom sheet, toast, dialogs, menus, settings rows
+  DesignSystem/   tokens, controls, AppScreen frame, bottom sheet, toast, dialogs, menus, settings rows,
+                  study modes (match board, swipe deck)
   Core/           networking, auth, security, localization (AppStrings), query, realtime, activity,
                   push, audio, legal, analytics, subscriptions quota, text
   Features/       data layers (models, clients, stores) of shared platform capabilities
