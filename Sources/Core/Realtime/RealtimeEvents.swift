@@ -8,6 +8,14 @@ nonisolated enum RealtimeServerEvent: String, CaseIterable, Sendable {
     case dailyGoalUpdated = "daily_goal:updated"
     case notificationNew = "notification:new"
     case accountStandingChanged = "account:standing-changed"
+    // The `games` capability's match room (`games-gateway.service.ts`).
+    case gameLobby = "game:lobby"
+    case gameRound = "game:round"
+    case gameReveal = "game:reveal"
+    case gameTurn = "game:turn"
+    case gameChainWord = "game:chain_word"
+    case gameEliminated = "game:eliminated"
+    case gameFinished = "game:finished"
 }
 
 nonisolated enum RealtimeClientEvent: Equatable, Sendable {
@@ -22,6 +30,12 @@ nonisolated enum RealtimeClientEvent: Equatable, Sendable {
     case activityEnter(JSONValue)
     case activityLeave(JSONValue)
     case activityAction(JSONValue)
+    /// The `games` capability: `game:area { inside }` presence, and the acked match actions.
+    case gameArea(inside: Bool)
+    case gameJoin(matchID: String)
+    case gameReady(matchID: String, ready: Bool)
+    case gameAnswer(matchID: String, index: Int, optionIndex: Int?, text: String?)
+    case gameLeave(matchID: String)
 
     var name: String {
         switch self {
@@ -30,6 +44,11 @@ nonisolated enum RealtimeClientEvent: Equatable, Sendable {
         case .activityEnter: "activity:enter"
         case .activityLeave: "activity:leave"
         case .activityAction: "activity:action"
+        case .gameArea: "game:area"
+        case .gameJoin: "game:join"
+        case .gameReady: "game:ready"
+        case .gameAnswer: "game:answer"
+        case .gameLeave: "game:leave"
         }
     }
 
@@ -54,6 +73,17 @@ nonisolated enum RealtimeClientEvent: Equatable, Sendable {
             ])
         case let .activityEnter(payload), let .activityLeave(payload), let .activityAction(payload):
             return payload
+        case let .gameArea(inside):
+            return .object(["inside": .bool(inside)])
+        case let .gameJoin(matchID), let .gameLeave(matchID):
+            return .object(["match_id": .string(matchID)])
+        case let .gameReady(matchID, ready):
+            return .object(["match_id": .string(matchID), "ready": .bool(ready)])
+        case let .gameAnswer(matchID, index, optionIndex, text):
+            var object: [String: JSONValue] = ["match_id": .string(matchID), "index": .integer(Int64(index))]
+            if let optionIndex { object["option_index"] = .integer(Int64(optionIndex)) }
+            if let text { object["text"] = .string(text) }
+            return .object(object)
         }
     }
 }
@@ -62,9 +92,13 @@ nonisolated struct RealtimeAck: Equatable, Sendable {
     let accepted: Bool
     let ignored: Bool
     let error: String?
+    /// The whole acknowledgement, for an ack that answers more than its outcome (a game action's
+    /// `snapshot` or `result`).
+    let fields: [String: JSONValue]
 
     init?(_ value: JSONValue?) {
         guard case let .object(object)? = value else { return nil }
+        fields = object
         accepted = object["accepted"] == .bool(true)
         ignored = object["ignored"] == .bool(true)
         if case let .string(error)? = object["error"] { self.error = error } else { error = nil }

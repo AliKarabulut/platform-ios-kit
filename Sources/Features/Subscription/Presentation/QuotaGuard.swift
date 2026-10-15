@@ -12,6 +12,7 @@ nonisolated enum QuotaKind: String, CaseIterable, Sendable {
     case studyTest = "study_test"
     case studyUnscramble = "study_unscramble"
     case studyHangman = "study_hangman"
+    case games
 }
 
 /// Maps the backend's refusals and quota kinds to the paywall source that explains them.
@@ -41,6 +42,7 @@ nonisolated enum QuotaGate {
         case .dictionary: .quotaDictionary
         case .decks: .quotaDecks
         case .studyLearn, .studyTest, .studyUnscramble, .studyHangman: .quotaStudy
+        case .games: .quotaGames
         }
     }
 
@@ -79,6 +81,7 @@ extension SubscriptionQuotas {
         case .studyTest: studyTest
         case .studyUnscramble: studyUnscramble
         case .studyHangman: studyHangman
+        case .games: games
         }
     }
 }

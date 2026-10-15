@@ -127,7 +127,14 @@ final class RealtimeClient {
 
     @discardableResult
     func emit(_ event: RealtimeClientEvent, onAck: @escaping (RealtimeAck?) -> Void) -> Bool {
-        connection.emit(event.name, payload: event.payload, timeout: Self.ackTimeout) { value in
+        emit(event, timeout: Self.ackTimeout, onAck: onAck)
+    }
+
+    /// Like `emit(_:onAck:)` with its own bound: an action that has an HTTP fallback (a game
+    /// answer inside an 8-second round) cannot wait the default ten seconds for a lost ack.
+    @discardableResult
+    func emit(_ event: RealtimeClientEvent, timeout: Duration, onAck: @escaping (RealtimeAck?) -> Void) -> Bool {
+        connection.emit(event.name, payload: event.payload, timeout: timeout) { value in
             onAck(RealtimeAck(value))
         }
     }

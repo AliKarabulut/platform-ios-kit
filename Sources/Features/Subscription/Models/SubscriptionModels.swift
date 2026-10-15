@@ -27,6 +27,8 @@ nonisolated struct SubscriptionQuotas: Codable, Equatable, Sendable {
     let studyTest: SubscriptionQuota?
     let studyUnscramble: SubscriptionQuota?
     let studyHangman: SubscriptionQuota?
+    /// Live matches a day (the `games` capability); absent from a backend without it.
+    let games: SubscriptionQuota?
 }
 
 nonisolated struct SubscriptionDetails: Codable, Equatable, Sendable {
@@ -119,6 +121,7 @@ nonisolated enum PaywallSource: String, CaseIterable, Sendable {
     case quotaDictionary = "quota_dictionary"
     case quotaDecks = "quota_decks"
     case quotaStudy = "quota_study"
+    case quotaGames = "quota_games"
     case deepLink = "deep_link"
 }
 
