@@ -47,6 +47,10 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
 - The activity vocabulary (`Core/Activity/ActivityEvents.swift`) mirrors the backend's closed list
   in `platform-backend/src/modules/activity/domain/activity-event.domain.ts`; add a name there first.
 - Debug-only capture hooks go through `Core/Diagnostics/DemoCapture.swift`, inert here.
+- The paywall is opened only through `PaywallPresenter.present(source:)`; features gate Free-plan
+  actions with `QuotaGuard.shared.allow(_:)` and `QuotaGuard.shared.handleError(_:)`
+  (`Features/Subscription/Presentation/`). The app draws the paywall screen in a host modifier,
+  with its own copy and benefits.
 
 ## Layout
 
