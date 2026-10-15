@@ -196,11 +196,14 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
 
     @ViewBuilder
     private func column(lazy: Bool) -> some View {
+        // Leading, as a React Native column stretches its children and starts their text at the
+        // leading edge: a heading narrower than the column is not centred. A child that is meant
+        // to be centred says so with its own full-width frame.
         Group {
             if lazy {
-                LazyVStack(spacing: spacing) { stackedContent }
+                LazyVStack(alignment: .leading, spacing: spacing) { stackedContent }
             } else {
-                VStack(spacing: spacing) { stackedContent }
+                VStack(alignment: .leading, spacing: spacing) { stackedContent }
             }
         }
         .padding(.horizontal, AppSpacing.four)
