@@ -1,0 +1,61 @@
+# platform-ios-kit
+
+The shared native iOS layer of the platform's SwiftUI apps: design system, core boundaries
+(networking, auth, keychain, localization, query cache, realtime, activity, push, audio, legal) and
+the data layers of platform capabilities every product uses (account standing, subscriptions,
+level assessment, onboarding, support and reports, notifications, legal documents).
+
+It is extracted from `quiz-read-swift` (2026-10-15). QuizWord (`quiz-word-swift`) compiles it
+from day one; QuizRead moves onto it in a separate piece of work.
+
+## How an app uses it
+
+The kit is a **shared source folder**, not a Swift package module: an app's XcodeGen target lists
+it as a second source path, so the files compile inside the app target with the app's settings
+(Swift 6, complete concurrency checking, default `MainActor` isolation, warnings as errors).
+
+```yaml
+targets:
+  MyApp:
+    sources:
+      - path: MyApp
+      - path: ../platform-ios-kit/Sources
+```
+
+The app must link the kit's third-party packages (GoogleSignIn, FloatingPanel, Clarity,
+RevenueCat, RevenueCatUI — exact versions in `quiz-word-swift/project.yml`) and supply the
+**host contract** — two types the kit's sources name:
+
+| Type | What it holds | Reference |
+| --- | --- | --- |
+| `AppKitHost` | storage prefix (UserDefaults keys, Keychain accounts, cache files), cache folder name, `Logger` subsystem, store product id prefix | `HostStubs/AppKitHost.swift` |
+| `AppTheme` | every semantic colour as a light/dark `ThemeColor` pair | `HostStubs/AppTheme.swift` |
+
+Copy both reference files into the app and set the product's values. A storage value never
+changes after a release (the previous build's data would be orphaned).
+
+The app also ships `BundledStrings.en.json` (its client translation file's English column, an
+i18next tree) for `AppStrings`, the one way a view reads interface text.
+
+## Rules
+
+- Nothing in `Sources/` names a product. A product-specific value is a host-contract member.
+- A view gets every visible and accessibility string from its caller or from `AppStrings`.
+- `Scripts/typecheck.sh` type-checks the kit alone against `HostStubs/` (files that import a
+  third-party package are checked by each app's build). Run it after every kit change, then build
+  every app that compiles the kit.
+- The activity vocabulary (`Core/Activity/ActivityEvents.swift`) mirrors the backend's closed list
+  in `platform-backend/src/modules/activity/domain/activity-event.domain.ts`; add a name there first.
+- Debug-only capture hooks go through `Core/Diagnostics/DemoCapture.swift`, inert here.
+
+## Layout
+
+```
+Sources/
+  DesignSystem/   tokens, controls, AppScreen frame, bottom sheet, toast, dialogs, menus, settings rows
+  Core/           networking, auth, security, localization (AppStrings), query, realtime, activity,
+                  push, audio, legal, analytics, subscriptions quota, text
+  Features/       data layers (models, clients, stores) of shared platform capabilities
+HostStubs/        the host contract's reference implementation (QuizRead's values)
+Scripts/          typecheck.sh, type-check stand-ins for third-party-importing files
+```
