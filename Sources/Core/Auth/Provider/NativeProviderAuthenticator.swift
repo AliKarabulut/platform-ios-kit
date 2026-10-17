@@ -62,3 +62,17 @@ private extension String {
         return value.isEmpty ? nil : value
     }
 }
+
+/// The providers' own sheets. Keeps the Apple controller alive for as long as the owner keeps it.
+@MainActor
+final class NativeProviderCredentials: ProviderCredentialProviding {
+    private let apple = AppleReauthenticator()
+
+    func appleCredential(requestedScopes: [ASAuthorization.Scope]) async throws -> ProviderCredential {
+        try await apple.credential(requestedScopes: requestedScopes)
+    }
+
+    func googleCredential() async throws -> ProviderCredential {
+        try await NativeProviderAuthenticator().googleCredential()
+    }
+}
