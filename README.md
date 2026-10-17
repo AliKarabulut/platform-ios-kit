@@ -46,6 +46,16 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
   every app that compiles the kit.
 - The activity vocabulary (`Core/Activity/ActivityEvents.swift`) mirrors the backend's closed list
   in `platform-backend/src/modules/activity/domain/activity-event.domain.ts`; add a name there first.
+- Shared overlays carry stable accessibility identifiers for UI tests, never derived from copy:
+  `sheet.<id>` (a presented `appBottomSheet`), `dialog.root` / `dialog.confirm` / `dialog.cancel`,
+  `toast` / `toast.action` / `toast.close`, `dropdown.menu` and each item's `identifier`
+  (`dropdown.item.<id>` by default), `nav.back` / `nav.action`.
+- A screen gets Apple / Google credentials through `ProviderCredentialProviding`
+  (`NativeProviderCredentials` in a running app, a canned provider in a test), never by building
+  `NativeProviderAuthenticator` / `AppleReauthenticator` inline.
+- `Tests/` holds product-free XCTest files. Each app's unit-test target lists it as a second source
+  path and aliases the app module as `AppHost` (`OTHER_SWIFT_FLAGS: -module-alias AppHost=<App>`),
+  so a kit test writes `@testable import AppHost`.
 - Debug-only capture hooks go through `Core/Diagnostics/DemoCapture.swift`, inert here.
 - The paywall is opened only through `PaywallPresenter.present(source:)`; features gate Free-plan
   actions with `QuotaGuard.shared.allow(_:)` and `QuotaGuard.shared.handleError(_:)`
@@ -63,4 +73,5 @@ Sources/
   Features/       data layers (models, clients, stores) of shared platform capabilities
 HostStubs/        the host contract's reference implementation (QuizRead's values)
 Scripts/          typecheck.sh, type-check stand-ins for third-party-importing files
+Tests/            product-free XCTest files, compiled by each app's unit-test target
 ```
