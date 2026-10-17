@@ -245,6 +245,8 @@ private struct MatchTileView: View {
         .allowsHitTesting(!tile.matched)
         .accessibilityLabel(tile.text)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        // `study.match.tile.<pair id>-term` / `-meaning`: a UI test pairs tiles without reading them.
+        .accessibilityIdentifier("study.match.tile.\(tile.id)")
         .accessibilityHidden(tile.matched)
         .onChange(of: tile.matched) { matched in
             if matched { withAnimation(.easeOut(duration: 0.22)) { stateScale = 0.86 } }
