@@ -116,9 +116,20 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
         case .scroll, .lazyScroll:
             scrollBody(viewportHeight: viewportHeight, safeBottom: safeBottom)
         case .fixed:
-            column(lazy: false)
-                .padding(.bottom, bottomPadding(safeBottom: safeBottom))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // A fixed page is laid out in exactly the space it has, so its spacers and flexible
+            // frames fill it as before; content taller than that (a small phone, a large text
+            // size, the keyboard up) scrolls instead of pushing the footer off the screen.
+            GeometryReader { space in
+                ScrollView {
+                    FixedPageLayout(height: space.size.height) {
+                        column(lazy: false)
+                            .padding(.bottom, bottomPadding(safeBottom: safeBottom))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .modifier(HiddenScrollEdgeEffect())
+            }
         case .native:
             content()
                 .scrollContentBackground(.hidden)
@@ -270,6 +281,37 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
                     }
                 }
         }
+    }
+}
+
+/// A fixed page's scroll view is not seen as one: no soft edge drawn over its top and bottom.
+private struct HiddenScrollEdgeEffect: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .all)
+        } else {
+            content
+        }
+    }
+}
+
+/// Proposes a fixed page's own height to its content (a scroll view proposes none) and grows to the
+/// content's height only when the content cannot fit in it.
+private struct FixedPageLayout: Layout {
+    let height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let page = subviews.first else { return .zero }
+        let size = page.sizeThatFits(ProposedViewSize(width: proposal.width, height: height))
+        return CGSize(width: proposal.width ?? size.width, height: max(height, size.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(
+            at: bounds.origin,
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
+        )
     }
 }
 
