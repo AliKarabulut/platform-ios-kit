@@ -142,6 +142,7 @@ struct ConfirmationDialogLayer: View {
                         isDisabled: dialog.isLoading,
                         action: dialog.onCancel
                     )
+                    .accessibilityIdentifier("dialog.cancel")
                     PrimaryButton(
                         title: dialog.confirmTitle,
                         variant: dialog.isDestructive ? .danger : .primary,
@@ -149,6 +150,7 @@ struct ConfirmationDialogLayer: View {
                         isDisabled: dialog.isConfirmDisabled,
                         action: dialog.onConfirm
                     )
+                    .accessibilityIdentifier("dialog.confirm")
                 }
                 .padding(.top, AppSpacing.five)
             }
@@ -163,6 +165,7 @@ struct ConfirmationDialogLayer: View {
             .padding(AppSpacing.five)
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
+            .accessibilityIdentifier("dialog.root")
         }
         .transition(.opacity)
     }

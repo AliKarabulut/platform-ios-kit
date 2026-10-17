@@ -187,6 +187,9 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
                 panelContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(AppColor.surface)
+                    // `sheet.<id>` while presented: UI tests wait for a sheet to open and close.
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier(hasPresented ? "sheet.\(id)" : "")
             }
             .floatingPanelState($panelState)
             .floatingPanelLayout(panelObjects.layout(for: configuration))

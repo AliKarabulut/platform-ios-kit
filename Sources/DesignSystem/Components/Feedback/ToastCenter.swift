@@ -218,6 +218,7 @@ private struct ToastCard: View {
                     .foregroundStyle(AppColor.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(AppSpacing.three)
+                    .accessibilityIdentifier("toast")
                 if let action = toast.action, action.style == .link {
                     Button {
                         AppHaptics.play()
@@ -230,6 +231,7 @@ private struct ToastCard: View {
                             .frame(minHeight: AppLayout.minimumTouchTarget)
                     }
                     .buttonStyle(FadeButtonStyle(pressedOpacity: 0.55))
+                    .accessibilityIdentifier("toast.action")
                 }
                 Button {
                     AppHaptics.play(.selection)
@@ -242,6 +244,7 @@ private struct ToastCard: View {
                 }
                 .buttonStyle(FadeButtonStyle(pressedOpacity: 0.5))
                 .accessibilityLabel(AppOverlayStrings.close)
+                .accessibilityIdentifier("toast.close")
             }
             .frame(minHeight: 58)
 
@@ -259,6 +262,7 @@ private struct ToastCard: View {
                         .background(AppColor.accent, in: RoundedRectangle(cornerRadius: AppRadius.button))
                 }
                 .buttonStyle(FadeButtonStyle(pressedOpacity: 0.8))
+                .accessibilityIdentifier("toast.action")
                 .padding(.trailing, AppSpacing.three)
                 .padding(.bottom, AppSpacing.three)
             }

@@ -7,6 +7,8 @@ struct DropdownMenuItem: Identifiable {
     var isDestructive = false
     var isSelected = false
     var isDisabled = false
+    /// A stable UI-test identifier (`word.menu.share`); never shown or spoken.
+    var identifier: String?
     let action: @MainActor () -> Void
 }
 
@@ -195,6 +197,7 @@ struct DropdownMenuLayer: View {
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.42 : 0.18), radius: 18, y: 8)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
+        .accessibilityIdentifier("dropdown.menu")
     }
 }
 
@@ -239,6 +242,7 @@ private struct DropdownMenuRow: View {
             }
         }
         .accessibilityAddTraits(item.isSelected ? .isSelected : [])
+        .accessibilityIdentifier(item.identifier ?? "dropdown.item.\(item.id)")
     }
 
     private var tint: Color { item.isDestructive ? AppColor.danger : AppColor.text }

@@ -33,6 +33,7 @@ struct NavigationHeader: View {
             }
             .buttonStyle(FadeButtonStyle(pressedOpacity: 0.6))
             .accessibilityLabel(backLabel ?? backAccessibilityLabel)
+            .accessibilityIdentifier("nav.back")
 
             Text(title)
                 .appText(AppType.headline)
@@ -74,6 +75,7 @@ struct NavigationHeader: View {
             .disabled(action.isDisabled || action.isLoading)
             .opacity(action.isDisabled || action.isLoading ? 0.35 : 1)
             .accessibilityLabel(action.title)
+            .accessibilityIdentifier("nav.action")
         } else {
             Color.clear.frame(width: 0, height: 0)
         }
