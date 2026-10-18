@@ -97,6 +97,12 @@ final class RealtimeClient {
         connection.disconnect()
     }
 
+    /// Opens the socket again on the session the handshake reads now.
+    func reconnect() {
+        disconnect()
+        connect()
+    }
+
     /// Must run on sign-out: a socket left open carries the previous user's token, and the next
     /// user's activity would be filed under that account.
     func shutdown() {
@@ -150,7 +156,10 @@ final class RealtimeClient {
             notifyStatus(false)
         case .refused:
             notifyStatus(false)
-            scheduleRetry(refreshing: true)
+            // The first refusal is an access token that lapsed while the app was away: refresh it
+            // now. Waiting out the first delay lost every short visit to the app and filed the
+            // actions it held at the late connect.
+            scheduleRetry(refreshing: true, immediately: retryAttempt == 0)
         case .closedByServer:
             scheduleRetry(refreshing: false)
         case let .event(name, payload):
@@ -168,10 +177,10 @@ final class RealtimeClient {
         retryTask = nil
     }
 
-    private func scheduleRetry(refreshing: Bool) {
+    private func scheduleRetry(refreshing: Bool, immediately: Bool = false) {
         guard wantsConnection, retryTask == nil else { return }
         let delays = Self.retryDelays
-        let delay = delays[min(retryAttempt, delays.count - 1)]
+        let delay: Duration? = immediately ? nil : delays[min(retryAttempt, delays.count - 1)]
         retryAttempt += 1
         let generation = connectGeneration
         let sleep = self.sleep
@@ -179,7 +188,9 @@ final class RealtimeClient {
         let handshake = self.handshake
         let staleToken = lastHandshake?.token
         retryTask = Task { [weak self] in
-            guard (try? await sleep(delay)) != nil else { return }
+            if let delay {
+                guard (try? await sleep(delay)) != nil else { return }
+            }
             if refreshing {
                 // A terminal refresh failure clears the session and the app root shuts this client
                 // down; any other failure (no network) is tried again later.

@@ -5,11 +5,22 @@ final class ActivityTracker {
     typealias Emit = @MainActor (RealtimeClientEvent) -> Bool
     typealias EmitWithAck = @MainActor (RealtimeClientEvent, @escaping (RealtimeAck?) -> Void) -> Bool
 
-    private static let maxHeldActions = 5
+    private static let maxHeldActions = 30
+    /// The server files an event its client dates further back than this at its receipt instead
+    /// (`ACTIVITY_MAX_BACKDATE_MS`), so an older held action would land inside the wrong visit.
+    static let maxHeldAge: TimeInterval = 60 * 60
 
     private struct OpenScreen {
         let route: TrackedRoute
-        var delivered: Bool
+        var enter: EnterDelivery
+    }
+
+    /// Whether the live socket has the screen's enter. The server keeps the screen per socket, so a
+    /// screen the previous socket had is entered again on the next one, at that connect.
+    private enum EnterDelivery {
+        case sent
+        case unsent(at: Date)
+        case resend
     }
 
     private let emit: Emit
@@ -19,7 +30,12 @@ final class ActivityTracker {
     private var session: AppSessionClock
     private var current: OpenScreen?
     private var underOverlay: OpenScreen?
-    private var held: [(ActivityAction, ActivityProps?)] = []
+    private var overlay: TrackedRoute?
+    /// The overlay the app went to the background on: left then, entered again on return.
+    private var suspendedOverlay: TrackedRoute?
+    /// Actions the socket could not take, built when they happened so each is filed at its own
+    /// time and screen, not the reconnect's. The earliest are kept: a session's lifecycle comes first.
+    private var held: [(payload: JSONValue, at: Date)] = []
     private var onboardingStep: String?
 
     init(
@@ -39,7 +55,7 @@ final class ActivityTracker {
         let at = now()
         clock.start(route.key, now: at)
         let delivered = emit(.activityEnter(ActivityPayload.enter(route.screen, context: route.context, at: at)))
-        current = OpenScreen(route: route, delivered: delivered)
+        current = OpenScreen(route: route, enter: delivered ? .sent : .unsent(at: at))
     }
 
     func leave(
@@ -65,43 +81,60 @@ final class ActivityTracker {
     }
 
     func enterOverlay(_ route: TrackedRoute) {
+        suspendedOverlay = nil
+        overlay = route
         underOverlay = current
         enter(route)
     }
 
     func leaveOverlay(_ route: TrackedRoute) {
+        if suspendedOverlay?.key == route.key {
+            // Closed while the app was away: its leave went out when the app went to the background.
+            suspendedOverlay = nil
+            return
+        }
+        closeOverlay(route, reason: .navigated)
+    }
+
+    /// Call it after `appBackgrounded` and before the route's `leave`: an overlay still on screen
+    /// ends its visit with the app's, or its time would run on through the background.
+    func suspendOverlay() {
+        guard let overlay else { return }
+        closeOverlay(overlay, reason: .backgrounded)
+        suspendedOverlay = overlay
+    }
+
+    /// Call it after the route's `enter` on return.
+    func resumeOverlay() {
+        guard let suspendedOverlay else { return }
+        enterOverlay(suspendedOverlay)
+    }
+
+    private func closeOverlay(_ route: TrackedRoute, reason: ActivityLeaveReason) {
+        if overlay?.key == route.key { overlay = nil }
         let restore = current?.route.key == route.key ? underOverlay : current
         underOverlay = nil
-        leave(route)
+        leave(route, reason: reason)
         current = restore
     }
 
     func action(_ action: ActivityAction, props: ActivityProps? = nil, context: ActivityContext? = nil) {
         if action == .onboardingStep, case let .string(step)? = props?["step"] { onboardingStep = step }
-        _ = emit(.activityAction(ActivityPayload.action(
+        let at = now()
+        let payload = ActivityPayload.action(
             action,
             surface: currentScreen,
             context: context,
             props: props,
-            at: now()
-        )))
-    }
-
-    func actionOnConnect(_ action: ActivityAction, props: ActivityProps? = nil) {
-        let sent = emit(.activityAction(ActivityPayload.action(
-            action,
-            surface: currentScreen,
-            context: nil,
-            props: props,
-            at: now()
-        )))
-        guard !sent, held.count < Self.maxHeldActions else { return }
-        held.append((action, props))
+            at: at
+        )
+        guard !emit(.activityAction(payload)), held.count < Self.maxHeldActions else { return }
+        held.append((payload, at))
     }
 
     func appStarted() {
         session.restart(now: now())
-        actionOnConnect(.appStart, props: ["cold": .bool(true)])
+        action(.appStart, props: ["cold": .bool(true)])
     }
 
     /// Call it before the screen's `leave` and before the socket closes.
@@ -114,47 +147,51 @@ final class ActivityTracker {
 
     func appForegrounded() {
         guard let away = session.foreground(now: now()) else { return }
-        actionOnConnect(.appForeground, props: ["away_ms": .int(Self.milliseconds(away))])
+        action(.appForeground, props: ["away_ms": .int(Self.milliseconds(away))])
     }
 
     func socketConnected() {
         let at = now()
         let pending = held
         held.removeAll()
-        for (action, props) in pending {
-            _ = emit(.activityAction(ActivityPayload.action(
-                action,
-                surface: currentScreen,
-                context: nil,
-                props: props,
-                at: at
-            )))
+        for (payload, heldAt) in pending where at.timeIntervalSince(heldAt) <= Self.maxHeldAge {
+            _ = emit(.activityAction(payload))
         }
-        if var under = underOverlay, !under.delivered {
-            under.delivered = emit(.activityEnter(ActivityPayload.enter(
-                under.route.screen,
-                context: under.route.context,
-                at: at
-            )))
-            underOverlay = under
-        }
-        if var open = current, !open.delivered {
-            open.delivered = emit(.activityEnter(ActivityPayload.enter(
-                open.route.screen,
-                context: open.route.context,
-                at: at
-            )))
-            current = open
-        }
+        underOverlay = underOverlay.map { deliverEnter($0, connectedAt: at) }
+        current = current.map { deliverEnter($0, connectedAt: at) }
+    }
+
+    func socketDisconnected() {
+        if case .sent? = underOverlay?.enter { underOverlay?.enter = .resend }
+        if case .sent? = current?.enter { current?.enter = .resend }
     }
 
     func reset() {
         current = nil
         underOverlay = nil
+        overlay = nil
+        suspendedOverlay = nil
         held.removeAll()
         onboardingStep = nil
         clock = ScreenClock()
         session.restart(now: now())
+    }
+
+    private func deliverEnter(_ screen: OpenScreen, connectedAt: Date) -> OpenScreen {
+        let at: Date
+        switch screen.enter {
+        case .sent:
+            return screen
+        case let .unsent(enteredAt):
+            at = enteredAt
+        case .resend:
+            at = connectedAt
+        }
+        var screen = screen
+        if emit(.activityEnter(ActivityPayload.enter(screen.route.screen, context: screen.route.context, at: at))) {
+            screen.enter = .sent
+        }
+        return screen
     }
 
     private static func milliseconds(_ interval: TimeInterval) -> Int {

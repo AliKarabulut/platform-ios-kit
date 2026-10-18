@@ -13,16 +13,22 @@ final class AppRealtime {
     private var route: TrackedRoute?
     private var subscriptions: [RealtimeClient.Subscription] = []
     private var backgroundGeneration = 0
+    private weak var sessionReplay: SessionReplay?
 
-    init(client: RealtimeClient, isForeground: Bool) {
+    init(client: RealtimeClient, isForeground: Bool, sessionReplay: SessionReplay? = nil) {
         self.client = client
         self.isForeground = isForeground
+        self.sessionReplay = sessionReplay
         tracker = ActivityTracker(
             emit: { [weak client] event in client?.emit(event) ?? false },
             emitWithAck: { [weak client] event, onAck in client?.emit(event, onAck: onAck) ?? false }
         )
         subscriptions.append(client.onStatus { [weak self] connected in
-            if connected { self?.tracker.socketConnected() }
+            if connected {
+                self?.tracker.socketConnected()
+            } else {
+                self?.tracker.socketDisconnected()
+            }
         })
     }
 
@@ -30,6 +36,7 @@ final class AppRealtime {
         guard !started else { return }
         started = true
         tracker.appStarted()
+        sessionReplay?.track(.appStart)
     }
 
     func sessionChanged(identity: String?) {
@@ -42,6 +49,14 @@ final class AppRealtime {
         guard identity != nil else { return }
         if isForeground { client.connect() }
         if let route { tracker.enter(route) }
+    }
+
+    /// A new session under the same user and install — a guest upgraded in place, the account
+    /// signing in again — is no new identity, yet the server closes the replaced session's socket.
+    /// Reopen it on the new session now instead of on the client's retry.
+    func sessionRenewed() {
+        guard hasSession, isForeground else { return }
+        client.reconnect()
     }
 
     private var hasSession: Bool { sessionIdentity != nil }
@@ -63,7 +78,9 @@ final class AppRealtime {
         guard hasSession else { return }
         client.connect()
         tracker.appForegrounded()
+        sessionReplay?.track(.appForeground)
         if let route { tracker.enter(route) }
+        tracker.resumeOverlay()
     }
 
     func didEnterBackground() {
@@ -72,6 +89,8 @@ final class AppRealtime {
         isForeground = false
         guard hasSession else { return }
         tracker.appBackgrounded()
+        tracker.suspendOverlay()
+        sessionReplay?.track(.appBackground)
         // socket.io drops events still being dispatched when the namespace disconnect arrives, so
         // the socket closes only once the session's last event (the leave) is acknowledged —
         // or after a short bound, which must stay inside the background time the root asks for.

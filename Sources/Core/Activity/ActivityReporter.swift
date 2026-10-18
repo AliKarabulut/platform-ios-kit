@@ -2,13 +2,11 @@ import SwiftUI
 
 nonisolated struct ActivityReporter: Sendable {
     let action: @MainActor @Sendable (ActivityAction, ActivityProps?, ActivityContext?) -> Void
-    let actionOnConnect: @MainActor @Sendable (ActivityAction, ActivityProps?) -> Void
     let enterOverlay: @MainActor @Sendable (TrackedRoute) -> Void
     let leaveOverlay: @MainActor @Sendable (TrackedRoute) -> Void
 
     static let disabled = ActivityReporter(
         action: { _, _, _ in },
-        actionOnConnect: { _, _ in },
         enterOverlay: { _ in },
         leaveOverlay: { _ in }
     )
@@ -21,12 +19,20 @@ nonisolated struct ActivityReporter: Sendable {
 
 extension ActivityReporter {
     @MainActor
-    init(tracker: ActivityTracker) {
+    init(tracker: ActivityTracker?, sessionReplay: SessionReplay? = nil) {
         self.init(
-            action: { [weak tracker] in tracker?.action($0, props: $1, context: $2) },
-            actionOnConnect: { [weak tracker] in tracker?.actionOnConnect($0, props: $1) },
-            enterOverlay: { [weak tracker] in tracker?.enterOverlay($0) },
-            leaveOverlay: { [weak tracker] in tracker?.leaveOverlay($0) }
+            action: { [weak tracker, weak sessionReplay] action, props, context in
+                tracker?.action(action, props: props, context: context)
+                sessionReplay?.track(action, props: props)
+            },
+            enterOverlay: { [weak tracker, weak sessionReplay] route in
+                tracker?.enterOverlay(route)
+                sessionReplay?.trackOverlay(route, entering: true)
+            },
+            leaveOverlay: { [weak tracker, weak sessionReplay] route in
+                tracker?.leaveOverlay(route)
+                sessionReplay?.trackOverlay(route, entering: false)
+            }
         )
     }
 }

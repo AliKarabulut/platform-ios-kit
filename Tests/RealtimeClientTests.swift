@@ -273,7 +273,7 @@ final class RealtimeClientTests: XCTestCase {
         await eventually("connected with the refreshed token") { realtime.isConnected }
         XCTAssertEqual(tokens.refreshes, ["token-1"], "one refresh, naming the refused token")
         XCTAssertTrue(opener.channels[1].sent.contains { $0.contains(#""token":"token-2""#) })
-        XCTAssertEqual(retrySteps(log), [.seconds(5)])
+        XCTAssertEqual(retrySteps(log), [], "the first refusal (a token lapsed while away) refreshes at once")
         XCTAssertEqual(statuses.last, true)
         realtime.shutdown()
     }
