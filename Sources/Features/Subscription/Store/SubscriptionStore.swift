@@ -17,14 +17,21 @@ final class SubscriptionStore: ObservableObject {
     @Published private(set) var plansPhase: Phase = .idle
     @Published private(set) var isPerformingPurchase = false
     @Published private(set) var actionMessage: ActionMessage?
+    /// The store's own answer, which knows about a purchase before the backend's webhook does.
+    @Published private(set) var storeEntitlement: StoreEntitlement?
 
     enum ActionMessage: Equatable {
         case purchased, restored, alreadyOwned, nothingToRestore, failed, unavailable
+        /// A change of the active plan the store starts at `Date` (the current period's end).
+        case changeScheduled(Date?)
     }
 
     private let client: any SubscriptionClientProtocol
     private let purchaseGateway: any SubscriptionPurchaseGateway
     private var requestTask: Task<Void, Never>?
+    /// A forced refresh arrived while a request was running, so its answer may predate a change
+    /// (a deck just deleted); the running task fetches once more before it finishes.
+    private var refreshQueued = false
 
     init(
         client: any SubscriptionClientProtocol,
@@ -36,7 +43,13 @@ final class SubscriptionStore: ObservableObject {
 
     deinit { requestTask?.cancel() }
 
-    var isPlus: Bool { details?.entitlement.isPlus == true }
+    /// Plus by the backend's word, or by the store's while the backend has not heard of it yet
+    /// (its RevenueCat webhook can lag a purchase by a minute).
+    var isPlus: Bool {
+        if details?.entitlement.isPlus == true { return true }
+        guard let storeEntitlement else { return false }
+        return storeEntitlement.expiresAt.map { $0 > Date() } ?? true
+    }
     var purchasesAvailable: Bool { purchaseGateway.isConfigured && !plans.isEmpty }
     var canSell: Bool { purchaseGateway.isConfigured }
 
@@ -82,6 +95,10 @@ final class SubscriptionStore: ObservableObject {
         let outcome = await purchaseGateway.purchase(plan: plan)
         switch outcome {
         case .purchased: activity(.purchaseSuccess, product)
+        case .changeScheduled:
+            var props = product
+            props["scheduled"] = .bool(true)
+            activity(.purchaseSuccess, props)
         case .cancelled: activity(.purchaseCancel, product)
         case .alreadyOwned, .failed, .unavailable:
             var props = product
@@ -89,8 +106,14 @@ final class SubscriptionStore: ObservableObject {
             activity(.purchaseError, props)
         }
         switch outcome {
-        case .purchased:
-            actionMessage = .purchased
+        case .purchased, .changeScheduled:
+            if case let .changeScheduled(effectiveAt) = outcome {
+                actionMessage = .changeScheduled(effectiveAt)
+            } else {
+                actionMessage = .purchased
+            }
+            // Plus from the store at once, so no gate opens a paywall while the webhook is late.
+            storeEntitlement = await currentStoreEntitlement()
             if !(await synchronizeBackend(expectPlus: true)) {
                 activity(.purchaseSyncTimeout, ["package": .string(plan.productID)])
             }
@@ -167,30 +190,51 @@ final class SubscriptionStore: ObservableObject {
     }
 
     private func request(forceRefresh: Bool) async {
-        guard requestTask == nil else { return }
+        if let running = requestTask {
+            if forceRefresh { refreshQueued = true }
+            await running.value
+            return
+        }
         if details == nil { phase = .loading }
         isRefreshing = true
 
         let task = Task { [weak self] in
             guard let self else { return }
-            do {
-                async let details = client.details(forceRefresh: forceRefresh)
-                async let offer = client.offer(forceRefresh: forceRefresh)
-                let values = try await (details, offer)
-                try Task.checkCancellation()
-                self.details = values.0
-                self.offer = values.1
-                phase = .loaded
-            } catch is CancellationError {
-                if details == nil { phase = .idle }
-            } catch {
-                if details == nil { phase = .failed }
-            }
+            var force = forceRefresh
+            repeat {
+                refreshQueued = false
+                await fetch(forceRefresh: force)
+                force = true
+            } while refreshQueued && !Task.isCancelled
+            requestTask = nil
+            isRefreshing = false
         }
         requestTask = task
         await task.value
-        requestTask = nil
-        isRefreshing = false
+    }
+
+    private func currentStoreEntitlement() async -> StoreEntitlement? {
+        guard purchaseGateway.isConfigured else { return nil }
+        return await purchaseGateway.storeEntitlement()
+    }
+
+    private func fetch(forceRefresh: Bool) async {
+        do {
+            async let details = client.details(forceRefresh: forceRefresh)
+            async let offer = client.offer(forceRefresh: forceRefresh)
+            async let store = currentStoreEntitlement()
+            let values = try await (details, offer)
+            let entitlement = await store
+            try Task.checkCancellation()
+            self.details = values.0
+            self.offer = values.1
+            storeEntitlement = entitlement
+            phase = .loaded
+        } catch is CancellationError {
+            if details == nil { phase = .idle }
+        } catch {
+            if details == nil { phase = .failed }
+        }
     }
 }
 
@@ -198,6 +242,7 @@ private nonisolated extension SubscriptionPurchaseOutcome {
     var activityReason: String {
         switch self {
         case .purchased: "purchased"
+        case .changeScheduled: "change_scheduled"
         case .alreadyOwned: "already_owned"
         case .cancelled: "cancelled"
         case .failed: "failed"

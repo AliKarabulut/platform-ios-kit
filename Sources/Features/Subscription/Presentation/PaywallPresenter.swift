@@ -31,6 +31,13 @@ final class PaywallPresenter: ObservableObject {
     @Published private(set) var phase: Phase = .closed
     @Published private(set) var source: PaywallSource?
 
+    /// Whether the reader already has Plus (set by the app). A paywall the app would open on its
+    /// own is never shown then; one the reader asked for (profile, a link) shows their plan.
+    var isPlus: @MainActor () -> Bool = { false }
+    /// An automatic paywall was skipped for a Plus reader: whatever asked for it (a 402, a spent
+    /// quota) means the app's entitlement is behind the store, so the app refreshes it.
+    var onSkippedForPlus: @MainActor (PaywallSource) -> Void = { _ in }
+
     private let coordinator: BottomSheetCoordinator
     private let waitTimeout: Duration
     private let settleDelay: Duration
@@ -58,6 +65,12 @@ final class PaywallPresenter: ObservableObject {
 
     @discardableResult
     func present(source: PaywallSource) -> OpenResult {
+        // Keep the historical wire value, but never interrupt onboarding with a paywall.
+        guard source != .onboarding else { return .ignored }
+        if !source.isUserInitiated, isPlus() {
+            onSkippedForPlus(source)
+            return .ignored
+        }
         // Store preview recordings never show the paywall.
         if DemoCapture.isActive { return .ignored }
         switch phase {
@@ -198,4 +211,14 @@ final class PaywallDismissSubscription {
     }
 
     isolated deinit { cancel() }
+}
+
+extension PaywallSource {
+    /// The reader opened it themselves; every other source is a gate the app hit for them.
+    var isUserInitiated: Bool {
+        switch self {
+        case .profile, .deepLink: true
+        default: false
+        }
+    }
 }

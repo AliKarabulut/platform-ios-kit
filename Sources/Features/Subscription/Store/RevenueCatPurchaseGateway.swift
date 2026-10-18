@@ -57,7 +57,8 @@ actor RevenueCatPurchaseGateway: SubscriptionPurchaseGateway {
             quotes.append(Self.quote(package))
         }
         packages = byProduct
-        return StorePlanCatalog.plans(from: quotes)
+        let ineligible = await ineligibleForTrial(quotes)
+        return StorePlanCatalog.plans(from: StorePlanCatalog.quotes(quotes, withoutTrialFor: ineligible))
     }
 
     func purchase(plan: SubscriptionPlan) async -> SubscriptionPurchaseOutcome {
@@ -66,7 +67,14 @@ actor RevenueCatPurchaseGateway: SubscriptionPurchaseGateway {
         guard let package = packages[plan.productID] else { return .failed }
         do {
             let result = try await Purchases.shared.purchase(package: package)
-            return result.userCancelled ? .cancelled : .purchased
+            if result.userCancelled { return .cancelled }
+            // A crossgrade to another term or a downgrade of an active plan is accepted by the
+            // App Store but starts at the next renewal: the entitlement still names the old plan.
+            if let active = result.customerInfo.entitlements.active[StorePlanCatalog.entitlementID],
+               active.productIdentifier != plan.productID {
+                return .changeScheduled(effectiveAt: active.expirationDate)
+            }
+            return .purchased
         } catch {
             switch Self.errorCode(error) {
             case .purchaseCancelledError: return .cancelled
@@ -74,6 +82,19 @@ actor RevenueCatPurchaseGateway: SubscriptionPurchaseGateway {
             default: return .failed
             }
         }
+    }
+
+    func storeEntitlement() async -> StoreEntitlement? {
+        await ensureConfigured()
+        guard let info = try? await Purchases.shared.customerInfo(),
+              let active = info.entitlements.active[StorePlanCatalog.entitlementID]
+        else { return nil }
+        return StoreEntitlement(
+            productID: active.productIdentifier,
+            expiresAt: active.expirationDate,
+            willRenew: active.willRenew,
+            isTrial: active.periodType == .trial
+        )
     }
 
     func restore() async -> SubscriptionRestoreOutcome {
@@ -117,6 +138,14 @@ actor RevenueCatPurchaseGateway: SubscriptionPurchaseGateway {
                     .build()
             )
         }
+    }
+
+    /// An unknown answer (no receipt, no network) keeps the offer the product advertises.
+    private func ineligibleForTrial(_ quotes: [StorePackageQuote]) async -> Set<String> {
+        let trialProducts = quotes.filter { $0.trialDays > 0 }.map(\.productID)
+        guard !trialProducts.isEmpty else { return [] }
+        let eligibility = await Purchases.shared.checkTrialOrIntroDiscountEligibility(productIdentifiers: trialProducts)
+        return Set(eligibility.filter { $0.value.status == .ineligible }.keys)
     }
 
     private static func errorCode(_ error: Error) -> ErrorCode? {

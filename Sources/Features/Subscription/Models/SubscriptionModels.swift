@@ -20,7 +20,6 @@ nonisolated enum SubscriptionStatus: String, Codable, Sendable {
 nonisolated struct SubscriptionQuotas: Codable, Equatable, Sendable {
     let translation: SubscriptionQuota
     let narration: SubscriptionQuota
-    let readings: SubscriptionQuota
     let dictionary: SubscriptionQuota?
     let decks: SubscriptionQuota?
     let studyLearn: SubscriptionQuota?
@@ -39,10 +38,15 @@ nonisolated struct SubscriptionDetails: Codable, Equatable, Sendable {
     let willRenew: Bool
     let quotas: SubscriptionQuotas
     let resetsAt: String
+    /// A product change the store has scheduled for `pendingChangeAt` (the period's end); the user
+    /// keeps `productID` until then. Nil when nothing is scheduled or from an older backend.
+    var pendingProductID: String? = nil
+    var pendingChangeAt: String? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case entitlement, status, expiresAt, willRenew, quotas, resetsAt
+        case entitlement, status, expiresAt, willRenew, quotas, resetsAt, pendingChangeAt
         case productID = "productId"
+        case pendingProductID = "pendingProductId"
     }
 }
 
@@ -106,14 +110,12 @@ nonisolated struct SubscriptionPlan: Equatable, Identifiable, Sendable {
 nonisolated enum SubscriptionConstants {
     static let freeDailyTranslations = 3
     static let freeDailyNarrations = 3
-    static let freeOwnReadings = 3
 }
 
 nonisolated enum PaywallSource: String, CaseIterable, Sendable {
     case onboarding
     case profile
     case quotaTranslation = "quota_translation"
-    case quotaReadings = "quota_readings"
     case narration
     case readAloud = "read_aloud"
     case fullTranslation = "full_translation"
@@ -127,6 +129,9 @@ nonisolated enum PaywallSource: String, CaseIterable, Sendable {
 
 nonisolated enum SubscriptionPurchaseOutcome: Equatable, Sendable {
     case purchased
+    /// The store took the purchase as a change of an active plan that starts later (an App Store
+    /// crossgrade to another term or a downgrade); the current plan runs until `effectiveAt`.
+    case changeScheduled(effectiveAt: Date?)
     case alreadyOwned
     case cancelled
     case failed
@@ -146,10 +151,20 @@ nonisolated enum SubscriptionManagementTarget: Equatable, Sendable {
     case unavailable
 }
 
+/// What the store itself says about the reader's Plus, before the backend's webhook catches up.
+nonisolated struct StoreEntitlement: Equatable, Sendable {
+    let productID: String
+    let expiresAt: Date?
+    let willRenew: Bool
+    let isTrial: Bool
+}
+
 nonisolated protocol SubscriptionPurchaseGateway: Sendable {
     var isConfigured: Bool { get }
     func plans() async throws -> [SubscriptionPlan]
     func purchase(plan: SubscriptionPlan) async -> SubscriptionPurchaseOutcome
+    /// The store's active Plus entitlement, nil when it reports none (or cannot be asked).
+    func storeEntitlement() async -> StoreEntitlement?
     func restore() async -> SubscriptionRestoreOutcome
     func presentOfferCode() async -> Bool
     func managementTarget(isPlus: Bool) async -> SubscriptionManagementTarget
@@ -158,6 +173,7 @@ nonisolated protocol SubscriptionPurchaseGateway: Sendable {
 }
 
 extension SubscriptionPurchaseGateway {
+    func storeEntitlement() async -> StoreEntitlement? { nil }
     func syncIdentity(userID: String?) async {}
     func restoreAfterMerge() async {}
 }

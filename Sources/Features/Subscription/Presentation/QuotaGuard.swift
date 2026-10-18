@@ -5,7 +5,6 @@ import Foundation
 nonisolated enum QuotaKind: String, CaseIterable, Sendable {
     case translation
     case narration
-    case readings
     case dictionary
     case decks
     case studyLearn = "study_learn"
@@ -38,7 +37,6 @@ nonisolated enum QuotaGate {
         switch kind {
         case .translation: .quotaTranslation
         case .narration: .narration
-        case .readings: .quotaReadings
         case .dictionary: .quotaDictionary
         case .decks: .quotaDecks
         case .studyLearn, .studyTest, .studyUnscramble, .studyHangman: .quotaStudy
@@ -74,7 +72,6 @@ extension SubscriptionQuotas {
         switch kind {
         case .translation: translation
         case .narration: narration
-        case .readings: readings
         case .dictionary: dictionary
         case .decks: decks
         case .studyLearn: studyLearn
@@ -115,7 +112,8 @@ final class QuotaGuard {
     /// (not loaded yet, nil kind) allow: the server still refuses with a 402.
     @discardableResult
     func allow(_ kind: QuotaKind?) -> Bool {
-        guard let kind, quota(kind)?.isSpent == true else { return true }
+        // Quotas read before a purchase stay spent until the backend hears of it; Plus has none.
+        guard let kind, !isPlus, quota(kind)?.isSpent == true else { return true }
         reportExceeded(kind, via: "precheck")
         presentPaywall(QuotaGate.paywallSource(for: kind))
         return false

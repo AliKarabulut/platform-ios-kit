@@ -56,6 +56,26 @@ nonisolated enum StorePlanCatalog {
         }
     }
 
+    /// The store gives an introductory offer once per subscription group, so a reader who already
+    /// had a trial is charged right away; only a product the store reports ineligible loses it.
+    static func quotes(
+        _ quotes: [StorePackageQuote],
+        withoutTrialFor ineligibleProductIDs: Set<String>
+    ) -> [StorePackageQuote] {
+        quotes.map { quote in
+            guard quote.trialDays > 0, ineligibleProductIDs.contains(quote.productID) else { return quote }
+            return StorePackageQuote(
+                packageID: quote.packageID,
+                packageTypePlan: quote.packageTypePlan,
+                productID: quote.productID,
+                price: quote.price,
+                pricePerMonth: quote.pricePerMonth,
+                pricePerMonthText: quote.pricePerMonthText,
+                trialDays: 0
+            )
+        }
+    }
+
     nonisolated enum PeriodUnit: Sendable {
         case day, week, month, year
     }
