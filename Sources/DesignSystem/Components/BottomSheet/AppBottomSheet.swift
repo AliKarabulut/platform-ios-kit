@@ -182,20 +182,12 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
     private static var contentLayout: Duration { .milliseconds(34) }
 
     func body(content: Content) -> some View {
+        // The panel hangs on an empty layer over the view it modifies, never on the view itself:
+        // FloatingPanel hosts the view it modifies in a controller of its own, where a page stopped
+        // re-rendering on iPad and its hidden navigation bar never reached the stack (an empty
+        // system bar pushed the page down). The layer takes touches only while a sheet is up.
         content
-            .floatingPanel(coordinator: AppFloatingPanelCoordinator.self, onEvent: handleEvent) { _ in
-                panelContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(AppColor.surface)
-                    // `sheet.<id>` while presented: UI tests wait for a sheet to open and close.
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier(hasPresented ? "sheet.\(id)" : "")
-            }
-            .floatingPanelState($panelState)
-            .floatingPanelLayout(panelObjects.layout(for: configuration))
-            .floatingPanelSurfaceAppearance(panelObjects.appearance(cornerRadius: configuration.cornerRadius))
-            .floatingPanelGrabberHandlePadding(10)
-            .environment(\.appBottomSheetConfiguration, configuration)
+            .overlay { panelLayer }
             .onAppear { synchronizePresentation(isPresented) }
             .onDisappear {
                 // A page popped with its sheet still up: nothing will hide it, so stop holding the
@@ -208,10 +200,29 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
                 guard state == .tip, isPresented else { return }
                 isPresented = false
             }
-            .accessibilityAction(.escape) {
-                guard configuration.allowsInteractiveDismissal else { return }
-                isPresented = false
+    }
+
+    private var panelLayer: some View {
+        Color.clear
+            .floatingPanel(coordinator: AppFloatingPanelCoordinator.self, onEvent: handleEvent) { _ in
+                panelContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(AppColor.surface)
+                    // `sheet.<id>` while presented: UI tests wait for a sheet to open and close.
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier(hasPresented ? "sheet.\(id)" : "")
+                    .accessibilityAction(.escape) {
+                        guard configuration.allowsInteractiveDismissal else { return }
+                        isPresented = false
+                    }
             }
+            .floatingPanelState($panelState)
+            .floatingPanelLayout(panelObjects.layout(for: configuration))
+            .floatingPanelSurfaceAppearance(panelObjects.appearance(cornerRadius: configuration.cornerRadius))
+            .floatingPanelGrabberHandlePadding(10)
+            .environment(\.appBottomSheetConfiguration, configuration)
+            // The layer's controller takes every touch; with no sheet up they belong to the page.
+            .allowsHitTesting(hasPresented)
     }
 
     @ViewBuilder private var panelContent: some View {
@@ -381,6 +392,7 @@ private final class AppFloatingPanelCoordinator: NSObject, FloatingPanelCoordina
     let proxy: FloatingPanelProxy
     private let action: (Event) -> Void
     private lazy var backdropTap = UITapGestureRecognizer(target: self, action: #selector(didTapBackdrop))
+    private var allowsPanelDragging = true
 
     init(action: @escaping (Event) -> Void) {
         self.action = action
@@ -404,12 +416,18 @@ private final class AppFloatingPanelCoordinator: NSObject, FloatingPanelCoordina
     ) where Representable: UIViewControllerRepresentable {
         let configuration = context.environment.appBottomSheetConfiguration
         backdropTap.isEnabled = configuration.allowsInteractiveDismissal
+        controller.isRemovalInteractionEnabled = configuration.allowsInteractiveDismissal
+        allowsPanelDragging = configuration.allowsInteractiveDismissal || configuration.detents.count > 1
         controller.surfaceView.grabberHandle.isHidden = !configuration.showsDragIndicator
         controller.surfaceView.grabberHandleSize = CGSize(width: 44, height: 5)
     }
 
     func floatingPanelWillBeginDragging(_ fpc: FloatingPanelController) {
         action(.willBeginDragging)
+    }
+
+    func floatingPanelShouldBeginDragging(_ fpc: FloatingPanelController) -> Bool {
+        allowsPanelDragging
     }
 
     func floatingPanelDidEndAttracting(_ fpc: FloatingPanelController) {
