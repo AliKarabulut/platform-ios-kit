@@ -57,10 +57,24 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
   path and aliases the app module as `AppHost` (`OTHER_SWIFT_FLAGS: -module-alias AppHost=<App>`),
   so a kit test writes `@testable import AppHost`.
 - Debug-only capture hooks go through `Core/Diagnostics/DemoCapture.swift`, inert here.
+- The app sets `.environment(\.locale, Locale(identifier: <interface language>))` at its root,
+  beside the layout direction: system-formatted dates, `AppDateField` and the overlay window's
+  toasts and dialogs follow it, never the device's language.
+- Size a layout from `AppWindow.size`, never `UIScreen.main.bounds` (an iPad window can be resized
+  or split).
+- Downloaded files (narration audio, remote images) live in `DiskCache.shared`; a "clear cache"
+  action calls `DiskCache.shared.clear()` and `RemoteImageLoader.shared.clearMemory()`.
+- `appBottomSheet` hangs its panel on a layer of its own over the modified view, so a page may
+  carry its own sheets; the layer takes touches only while the sheet is up.
+- Activity goes through `ActivityTracker.action` (held while the socket is down); an app passes
+  its `SessionReplay` to `AppRealtime` and `ActivityReporter`, and calls
+  `AppRealtime.sessionRenewed()` after a sign-in that keeps the same user and install.
 - The paywall is opened only through `PaywallPresenter.present(source:)`; features gate Free-plan
   actions with `QuotaGuard.shared.allow(_:)` and `QuotaGuard.shared.handleError(_:)`
   (`Features/Subscription/Presentation/`). The app draws the paywall screen in a host modifier,
   with its own copy and benefits.
+  The app sets `PaywallPresenter.shared.isPlus` and `onSkippedForPlus`: an app-opened paywall never
+  shows for a Plus reader, and `.onboarding` never opens one.
 
 ## Layout
 
@@ -73,5 +87,6 @@ Sources/
   Features/       data layers (models, clients, stores) of shared platform capabilities
 HostStubs/        the host contract's reference implementation (QuizRead's values)
 Scripts/          typecheck.sh, type-check stand-ins for third-party-importing files
+docs/             syncs from the first app (QUIZREAD-SYNC-<date>.md: each commit, its class and kit target)
 Tests/            product-free XCTest files, compiled by each app's unit-test target
 ```
