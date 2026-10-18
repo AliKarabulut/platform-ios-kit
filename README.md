@@ -60,6 +60,12 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
 - The app sets `.environment(\.locale, Locale(identifier: <interface language>))` at its root,
   beside the layout direction: system-formatted dates, `AppDateField` and the overlay window's
   toasts and dialogs follow it, never the device's language.
+- An animated launch splash goes through `LaunchSplashHost` (`DesignSystem/Components/Splash/`):
+  the app passes its readiness (`isReady`), whether to skip (a UI-test launch) and its intro length,
+  and draws the art from the stage it is given, starting from the launch screen's exact frame
+  (`UILaunchScreen` colour and image). The host waits for steady frames before the intro, holds
+  while the app is not ready, fades under Reduce Motion, and draws the splash in the system
+  appearance the launch screen used.
 - Size a layout from `AppWindow.size`, never `UIScreen.main.bounds` (an iPad window can be resized
   or split).
 - Downloaded files (narration audio, remote images) live in `DiskCache.shared`; a "clear cache"
