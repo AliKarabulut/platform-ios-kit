@@ -11,7 +11,16 @@ nonisolated enum TranslationBundleClientError: Error, Equatable, Sendable {
     case transport(URLError.Code)
 }
 
+nonisolated enum TranslationNamespace {
+    /// The app's own interface strings.
+    static let app = "translation"
+    /// The titles and bodies of inbox notifications (`notification.daily_goal.title`, …).
+    static let notification = "notification"
+}
+
+/// Fetches one i18n namespace's bundle; one client per namespace.
 nonisolated final class TranslationBundleClient: Sendable {
+    let namespace: String
     private let origin: URL
     private let appID: String
     private let session: URLSession
@@ -20,13 +29,26 @@ nonisolated final class TranslationBundleClient: Sendable {
     init(
         origin: URL,
         appID: String,
+        namespace: String = TranslationNamespace.app,
         session: URLSession = .shared,
         timeoutInterval: TimeInterval = 10
     ) {
+        self.namespace = namespace
         self.origin = origin
         self.appID = appID
         self.session = session
         self.timeoutInterval = timeoutInterval
+    }
+
+    /// The same deployment and app, another namespace.
+    func namespaced(_ namespace: String) -> TranslationBundleClient {
+        TranslationBundleClient(
+            origin: origin,
+            appID: appID,
+            namespace: namespace,
+            session: session,
+            timeoutInterval: timeoutInterval
+        )
     }
 
     func fetch(locale: String, etag: String?) async throws -> TranslationBundleFetchResult {
@@ -38,6 +60,9 @@ nonisolated final class TranslationBundleClient: Sendable {
             throw TranslationBundleClientError.invalidURL
         }
         components.queryItems = [URLQueryItem(name: "locale", value: requestedLocale)]
+        if namespace != TranslationNamespace.app {
+            components.queryItems?.append(URLQueryItem(name: "namespace", value: namespace))
+        }
         guard let url = components.url else {
             throw TranslationBundleClientError.invalidURL
         }

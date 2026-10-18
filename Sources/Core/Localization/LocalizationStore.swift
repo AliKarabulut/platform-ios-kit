@@ -4,10 +4,15 @@ import Foundation
 final class LocalizationStore: ObservableObject {
     @Published private(set) var locale: String
     @Published private(set) var bundle: TranslationBundle?
+    /// The `notification` namespace: inbox titles and bodies, kept beside the app's strings.
+    @Published private(set) var notificationBundle: TranslationBundle?
 
     private let client: TranslationBundleClient
     private let persistence: TranslationBundlePersistence
+    private let notificationClient: TranslationBundleClient
+    private let notificationPersistence: TranslationBundlePersistence
     private var refreshTask: Task<Void, Never>?
+    private var notificationRefreshTask: Task<Void, Never>?
     private var contentBundles: [String: TranslationBundle] = [:]
 
     init(
@@ -18,10 +23,13 @@ final class LocalizationStore: ObservableObject {
         self.locale = InterfaceLanguage.normalized(locale)
         self.client = client
         self.persistence = persistence
+        notificationClient = client.namespaced(TranslationNamespace.notification)
+        notificationPersistence = persistence.namespaced(TranslationNamespace.notification)
     }
 
     deinit {
         refreshTask?.cancel()
+        notificationRefreshTask?.cancel()
     }
 
     func text(_ key: String, fallback: String) -> String {
@@ -30,6 +38,10 @@ final class LocalizationStore: ObservableObject {
 
     func string(for key: String) -> String? {
         bundle?.string(for: key)
+    }
+
+    func notificationString(for key: String) -> String? {
+        notificationBundle?.string(for: key)
     }
 
     func activate(locale requestedLocale: String) async {
@@ -44,6 +56,7 @@ final class LocalizationStore: ObservableObject {
         refreshTask = Task { [weak self] in
             await self?.refresh(locale: normalized, cached: cached)
         }
+        await activateNotificationTexts(locale: normalized)
 
         if cached == nil {
             await waitForInitialRefresh(maximumDuration: .seconds(5))
@@ -66,6 +79,31 @@ final class LocalizationStore: ObservableObject {
             return
         } catch {
             // Keep the bundled English fallback and any valid cached bundle.
+        }
+    }
+
+    /// Nothing waits on these: the inbox shows its fallback title until they arrive.
+    private func activateNotificationTexts(locale normalized: String) async {
+        let cached = try? await notificationPersistence.load(locale: normalized)
+        guard !Task.isCancelled, locale == normalized else { return }
+        notificationBundle = cached
+        notificationRefreshTask?.cancel()
+        notificationRefreshTask = Task { [weak self] in
+            await self?.refreshNotificationTexts(locale: normalized, cached: cached)
+        }
+    }
+
+    private func refreshNotificationTexts(locale requestedLocale: String, cached: TranslationBundle?) async {
+        do {
+            let result = try await notificationClient.fetch(locale: requestedLocale, etag: cached?.etag)
+            try Task.checkCancellation()
+            if case let .modified(fetched) = result {
+                try await notificationPersistence.save(fetched)
+                guard !Task.isCancelled, locale == requestedLocale else { return }
+                notificationBundle = fetched
+            }
+        } catch {
+            // Keep any cached bundle; without one the inbox shows its fallback title.
         }
     }
 

@@ -1,19 +1,21 @@
 import Foundation
 
 actor TranslationBundlePersistence {
-    private let directoryURL: URL
+    private nonisolated let directoryURL: URL
+    private let namespace: String
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    init(directoryURL: URL) {
+    init(directoryURL: URL, namespace: String = TranslationNamespace.app) {
         self.directoryURL = directoryURL
+        self.namespace = namespace
         encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
     }
 
-    static func live(appID: String) throws -> TranslationBundlePersistence {
+    static func live(appID: String, namespace: String = TranslationNamespace.app) throws -> TranslationBundlePersistence {
         let baseURL = try FileManager.default.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,
@@ -24,8 +26,14 @@ actor TranslationBundlePersistence {
             directoryURL: baseURL
                 .appendingPathComponent(AppKitHost.storageDirectoryName, isDirectory: true)
                 .appendingPathComponent(appID, isDirectory: true)
-                .appendingPathComponent("Translations", isDirectory: true)
+                .appendingPathComponent("Translations", isDirectory: true),
+            namespace: namespace
         )
+    }
+
+    /// The same folder, another namespace's files.
+    nonisolated func namespaced(_ namespace: String) -> TranslationBundlePersistence {
+        TranslationBundlePersistence(directoryURL: directoryURL, namespace: namespace)
     }
 
     func load(locale: String) throws -> TranslationBundle? {
@@ -45,6 +53,10 @@ actor TranslationBundlePersistence {
 
     private func fileURL(locale: String) -> URL {
         let normalized = InterfaceLanguage.normalized(locale)
-        return directoryURL.appendingPathComponent("\(AppKitHost.storagePrefix).i18n.bundle.v3.\(normalized).json")
+        // the app namespace keeps its original file name; another namespace names itself first
+        let name = namespace == TranslationNamespace.app
+            ? "\(AppKitHost.storagePrefix).i18n.bundle.v3.\(normalized).json"
+            : "\(AppKitHost.storagePrefix).i18n.bundle.v3.\(namespace).\(normalized).json"
+        return directoryURL.appendingPathComponent(name)
     }
 }
