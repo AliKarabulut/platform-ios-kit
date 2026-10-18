@@ -34,7 +34,7 @@ nonisolated enum ActivityScreen: String, CaseIterable, Sendable {
     case onboardingIntro = "onboarding_intro"
     case accountStanding = "account_standing"
     case legal
-    // Shared vocabulary-learning surfaces (QuizWord and later learning apps).
+    // Shared vocabulary-learning surfaces (vocabulary-learning apps).
     case search
     case word
     case theme

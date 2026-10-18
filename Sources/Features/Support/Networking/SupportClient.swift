@@ -100,7 +100,7 @@ nonisolated final class SupportClient: SupportClientProtocol, Sendable {
     }
 
     func uploadAttachment(data: Data, fileName: String, contentType: String) async throws -> SupportAttachment {
-        let boundary = "QuizRead-\(UUID().uuidString)"
+        let boundary = "Boundary-\(UUID().uuidString)"
         var body = Data()
         body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(fileName)\"\r\nContent-Type: \(contentType)\r\n\r\n".data(using: .utf8)!)
         body.append(data)

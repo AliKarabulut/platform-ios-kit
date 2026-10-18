@@ -1,6 +1,6 @@
 import Foundation
 
-/// Debug-build hooks for an app's store-screenshot capture (QuizRead's `StoreDemoURLProtocol`).
+/// Debug-build hooks for an app's store-screenshot capture (a store-capture mode in the app).
 /// Inert in the kit: an app with a capture mode replaces these answers in its own debug code.
 nonisolated enum DemoCapture {
     /// True while a recorded demo pack replays; sockets stay closed and audio is muted.

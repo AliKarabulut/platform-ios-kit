@@ -7,7 +7,7 @@ nonisolated protocol OnboardingDraftPersistenceProtocol: Sendable {
 }
 
 actor OnboardingDraftPersistence: OnboardingDraftPersistenceProtocol {
-    static let fileName = "quizread.onboarding-draft.v2.json"
+    static let fileName = "\(AppKitHost.storagePrefix).onboarding-draft.v2.json"
 
     private let fileURL: URL
     private let encoder: JSONEncoder
@@ -26,7 +26,7 @@ actor OnboardingDraftPersistence: OnboardingDraftPersistenceProtocol {
             appropriateFor: nil,
             create: true
         )
-        .appendingPathComponent("QuizRead", isDirectory: true)
+        .appendingPathComponent(AppKitHost.storageDirectoryName, isDirectory: true)
         .appendingPathComponent(appID, isDirectory: true)
         return OnboardingDraftPersistence(
             fileURL: directory.appendingPathComponent(fileName)
