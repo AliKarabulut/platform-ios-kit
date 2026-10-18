@@ -30,7 +30,9 @@ final class AppOverlayWindow: UIWindow {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         // SwiftUI draws the layer inside the hosting view without subviews, so the layer decides
         // itself which touches it takes.
-        let capturesAll = DropdownMenuCenter.shared.menu != nil || DialogCenter.shared.dialog != nil
+        let capturesAll = DropdownMenuCenter.shared.menu != nil
+            || DialogCenter.shared.dialog != nil
+            || SpotlightHintCenter.shared.hint != nil
         if capturesAll { return super.hitTest(point, with: event) }
         if let frame = Self.toastFrame, ToastCenter.shared.active != nil, frame.contains(point) {
             return super.hitTest(point, with: event)
@@ -84,6 +86,7 @@ private struct AppOverlayRoot: View {
     @ObservedObject private var toasts = ToastCenter.shared
     @ObservedObject private var dialogs = DialogCenter.shared
     @ObservedObject private var menus = DropdownMenuCenter.shared
+    @ObservedObject private var spotlightHints = SpotlightHintCenter.shared
     @ObservedObject private var settings = AppOverlaySettings.shared
 
     var body: some View {
@@ -94,6 +97,9 @@ private struct AppOverlayRoot: View {
                 height: proxy.size.height + insets.top + insets.bottom
             )
             ZStack(alignment: .top) {
+                if let hint = spotlightHints.hint {
+                    SpotlightHintLayer(hint: hint, size: size, safeArea: insets)
+                }
                 if let menu = menus.menu {
                     DropdownMenuLayer(menu: menu, safeArea: insets, size: size)
                 }

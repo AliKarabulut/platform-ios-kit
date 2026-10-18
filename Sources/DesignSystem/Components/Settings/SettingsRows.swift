@@ -63,6 +63,8 @@ struct SettingsRow: View {
     let title: String
     var subtitle: String?
     var value: String?
+    var badgeValue: String?
+    var badgeAccessibilityValue: String?
     var icon: String?
     var divided = false
     var isSelected = false
@@ -96,7 +98,12 @@ struct SettingsRow: View {
     @ViewBuilder
     private func valueAndChevron(chevron: Bool) -> some View {
         HStack(spacing: AppSpacing.two) {
-            if let value {
+            if let badgeValue {
+                SettingsCountBadge(
+                    value: badgeValue,
+                    accessibilityValue: badgeAccessibilityValue
+                )
+            } else if let value {
                 Text(value)
                     .appText(AppType.body)
                     .foregroundStyle(AppColor.textTertiary)
@@ -107,12 +114,30 @@ struct SettingsRow: View {
     }
 }
 
+private struct SettingsCountBadge: View {
+    let value: String
+    let accessibilityValue: String?
+
+    var body: some View {
+        Text(value)
+            .font(.caption.bold())
+            .foregroundStyle(AppColor.accentInk)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(width: 28, height: 28)
+            .background(AppColor.accent, in: Circle())
+            .accessibilityLabel(accessibilityValue ?? value)
+    }
+}
+
 struct SettingsToggleRow: View {
     let title: String
     var subtitle: String?
     var icon: String?
     var divided = false
     var isDisabled = false
+    /// Runs when the reader taps the row while it is disabled — to show what unlocks it.
+    var onDisabledTap: (@MainActor () -> Void)?
     let isOn: Bool
     let onChange: @MainActor (Bool) -> Void
 
@@ -126,7 +151,18 @@ struct SettingsToggleRow: View {
             .tint(AppColor.accent)
             .disabled(isDisabled)
         }
+        .opacity(isDisabled ? 0.5 : 1)
+        .overlay {
+            if isDisabled, let onDisabledTap {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { onDisabledTap() }
+            }
+        }
         .accessibilityElement(children: .combine)
+        .accessibilityAction {
+            if isDisabled { onDisabledTap?() }
+        }
     }
 }
 
