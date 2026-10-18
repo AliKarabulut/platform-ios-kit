@@ -194,6 +194,26 @@ nonisolated private struct PreferencesBody: Encodable, Sendable {
     let reviewReminder: Bool
     let readingReminder: Bool
     let quietHours: QuietHours?
+
+    private enum CodingKeys: String, CodingKey {
+        case streakReminder
+        case reviewReminder
+        case readingReminder
+        case quietHours
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(streakReminder, forKey: .streakReminder)
+        try container.encode(reviewReminder, forKey: .reviewReminder)
+        try container.encode(readingReminder, forKey: .readingReminder)
+        if let quietHours {
+            try container.encode(quietHours, forKey: .quietHours)
+        } else {
+            // The backend contract requires the nullable field to be present.
+            try container.encodeNil(forKey: .quietHours)
+        }
+    }
 }
 
 nonisolated private struct DevicePushBody: Encodable, Sendable { let pushEnabled: Bool }

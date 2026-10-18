@@ -46,10 +46,18 @@ nonisolated struct QuietHours: Codable, Equatable, Sendable {
     let start: String
     let end: String
 
+    /// The window a reader who never chose one has (backend default 23:00–07:00, local time).
+    static let defaultWindow = QuietHours(uncheckedStart: "23:00", end: "07:00")
+
     init(start: String, end: String) throws {
         guard Self.isValid(start), Self.isValid(end), start != end else {
             throw NotificationValidationError.invalidQuietHours
         }
+        self.start = start
+        self.end = end
+    }
+
+    private init(uncheckedStart start: String, end: String) {
         self.start = start
         self.end = end
     }
@@ -76,7 +84,7 @@ nonisolated struct NotificationPreferences: Equatable, Sendable {
         streakReminder: true,
         reviewReminder: true,
         readingReminder: true,
-        quietHours: nil,
+        quietHours: .defaultWindow,
         availableSwitches: nil
     )
 
