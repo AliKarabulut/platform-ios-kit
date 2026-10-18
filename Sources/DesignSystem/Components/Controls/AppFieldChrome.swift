@@ -20,13 +20,32 @@ struct AppFieldChrome: ViewModifier {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    // Mirrors isFocused/isInvalid in a transaction of its own. Animating the
+    // inputs directly also springs any layout change of the same update (the
+    // keyboard lifting the field, an error line pushing it down), so the ring
+    // trailed behind the field instead of moving with it.
+    @State private var shownFocus = false
+    @State private var shownInvalid = false
+
     private static let ringWidth: CGFloat = 1.5
     private static let haloWidth: CGFloat = 3.5
 
     func body(content: Content) -> some View {
-        switch style {
-        case .standard: standard(content)
-        case .search: search(content)
+        Group {
+            switch style {
+            case .standard: standard(content)
+            case .search: search(content)
+            }
+        }
+        .onAppear {
+            shownFocus = isFocused
+            shownInvalid = isInvalid
+        }
+        .onChange(of: isFocused) { focused in
+            withAnimation(animation) { shownFocus = focused }
+        }
+        .onChange(of: isInvalid) { invalid in
+            withAnimation(animation) { shownInvalid = invalid }
         }
     }
 
@@ -35,18 +54,16 @@ struct AppFieldChrome: ViewModifier {
             .background(fillColor, in: Capsule())
             .overlay {
                 Capsule().strokeBorder(
-                    isInvalid ? AppColor.danger : (isFocused ? AppColor.accent : AppColor.separator),
-                    lineWidth: isFocused || isInvalid ? 1 : 0.5
+                    shownInvalid ? AppColor.danger : (shownFocus ? AppColor.accent : AppColor.separator),
+                    lineWidth: shownFocus || shownInvalid ? 1 : 0.5
                 )
             }
             .shadow(
-                color: (isFocused ? AppColor.accent.opacity(0.22) : Color.black.opacity(0.06)),
-                radius: isFocused ? 10 : 6,
-                y: isFocused ? 4 : 2
+                color: (shownFocus ? AppColor.accent.opacity(0.22) : Color.black.opacity(0.06)),
+                radius: shownFocus ? 10 : 6,
+                y: shownFocus ? 4 : 2
             )
-            .scaleEffect(isFocused && !reduceMotion ? 1.01 : 1)
-            .animation(animation, value: isFocused)
-            .animation(animation, value: isInvalid)
+            .scaleEffect(shownFocus && !reduceMotion ? 1.01 : 1)
     }
 
     private func standard(_ content: Content) -> some View {
@@ -64,11 +81,9 @@ struct AppFieldChrome: ViewModifier {
                     .opacity(isRinged ? 1 : 0)
                     .allowsHitTesting(false)
             }
-            .animation(animation, value: isFocused)
-            .animation(animation, value: isInvalid)
     }
 
-    private var isRinged: Bool { isFocused || isInvalid }
+    private var isRinged: Bool { shownFocus || shownInvalid }
 
     private var animation: Animation {
         reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.78)
@@ -82,13 +97,13 @@ struct AppFieldChrome: ViewModifier {
     }
 
     private var ringColor: Color {
-        if isInvalid { return AppColor.danger }
-        if isFocused { return AppColor.accent }
+        if shownInvalid { return AppColor.danger }
+        if shownFocus { return AppColor.accent }
         return showsRestingBorder ? AppColor.separator : .clear
     }
 
     private var haloColor: Color {
-        (isInvalid ? AppColor.danger : AppColor.accent).opacity(0.18)
+        (shownInvalid ? AppColor.danger : AppColor.accent).opacity(0.18)
     }
 }
 

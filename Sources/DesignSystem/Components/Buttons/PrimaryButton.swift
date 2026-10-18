@@ -14,6 +14,7 @@ struct PrimaryButton: View {
     var variant: Variant = .primary
     var isLoading = false
     var isDisabled = false
+    var font: Font = .headline
     var action: @MainActor () -> Void
 
     var body: some View {
@@ -30,7 +31,7 @@ struct PrimaryButton: View {
                 }
 
                 Text(title)
-                    .font(.headline)
+                    .font(font)
                     .multilineTextAlignment(.center)
             }
             .foregroundStyle(foregroundColor)

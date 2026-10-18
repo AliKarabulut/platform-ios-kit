@@ -20,7 +20,9 @@ struct DropdownMenu<Trigger: View>: View {
 
     @ObservedObject private var center = DropdownMenuCenter.shared
     @State private var id = UUID()
-    @State private var frame: CGRect = .zero
+    /// A reference, not a value: the trigger's frame changes while a pushed page slides in, and
+    /// re-rendering the header for each change makes its glass back button jump in from the corner.
+    @State private var triggerFrame = TriggerFrame()
 
     init(
         items: [DropdownMenuItem],
@@ -40,7 +42,7 @@ struct DropdownMenu<Trigger: View>: View {
             if center.menu?.id == id {
                 center.dismiss()
             } else {
-                center.present(.init(id: id, items: items, anchor: frame, matchesTriggerWidth: matchesTriggerWidth))
+                center.present(.init(id: id, items: items, anchor: triggerFrame.frame, matchesTriggerWidth: matchesTriggerWidth))
             }
         } label: {
             trigger()
@@ -49,15 +51,15 @@ struct DropdownMenu<Trigger: View>: View {
         .background {
             GeometryReader { proxy in
                 Color.clear
-                    .onAppear { frame = proxy.frame(in: .global) }
-                    .onChange(of: proxy.frame(in: .global)) { frame = $0 }
+                    .onAppear { triggerFrame.frame = proxy.frame(in: .global) }
+                    .onChange(of: proxy.frame(in: .global)) { triggerFrame.frame = $0 }
             }
         }
         .accessibilityLabel(accessibilityLabel)
         .accessibilityValue(isOpen ? Text("Expanded") : Text(""))
         .onChange(of: itemsSignature) { _ in
             if isOpen {
-                center.update(.init(id: id, items: items, anchor: frame, matchesTriggerWidth: matchesTriggerWidth))
+                center.update(.init(id: id, items: items, anchor: triggerFrame.frame, matchesTriggerWidth: matchesTriggerWidth))
             }
         }
         .onDisappear { if isOpen { center.dismiss() } }
@@ -68,6 +70,10 @@ struct DropdownMenu<Trigger: View>: View {
     private var itemsSignature: [String] {
         items.map { "\($0.id)|\($0.title)|\($0.isSelected)|\($0.isDisabled)" }
     }
+}
+
+private final class TriggerFrame {
+    var frame: CGRect = .zero
 }
 
 @MainActor
