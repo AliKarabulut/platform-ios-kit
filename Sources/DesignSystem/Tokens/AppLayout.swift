@@ -30,3 +30,16 @@ nonisolated enum AppLayout {
     /// Bottom padding a tab screen's scroll content needs to clear the floating tab bar.
     static let tabBarClearance: CGFloat = 116
 }
+
+@MainActor
+enum AppWindow {
+    /// The size of the app's key window. On iPad the app can run in a resized or split window, so
+    /// `UIScreen.main.bounds` overstates the space a layout has; size from this instead.
+    static var size: CGSize? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .compactMap(\.keyWindow)
+            .first?
+            .bounds.size
+    }
+}

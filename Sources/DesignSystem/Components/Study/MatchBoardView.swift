@@ -95,7 +95,8 @@ struct MatchBoardView<Leading: View>: View {
     }
 
     @ViewBuilder private func board(in size: CGSize) -> some View {
-        let screen = UIScreen.main.bounds.size
+        // The window, not the screen: on iPad the app can run in a resized or split window.
+        let screen = AppWindow.size ?? size
         let columns = MatchBoard.columns(width: screen.width, height: screen.height)
         let rows = max(1, Int((Double(game.tiles.count) / Double(columns)).rounded(.up)))
         let tileWidth = (size.width - style.tileGap * CGFloat(columns - 1)) / CGFloat(columns)
