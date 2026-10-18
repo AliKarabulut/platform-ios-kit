@@ -13,6 +13,7 @@ final class DialogCenter: ObservableObject {
         let isDestructive: Bool
         let isLoading: Bool
         let isConfirmDisabled: Bool
+        let allowsBackdropDismiss: Bool
         let onCancel: @MainActor () -> Void
         let onConfirm: @MainActor () -> Void
     }
@@ -46,14 +47,18 @@ extension View {
         isDestructive: Bool = false,
         isLoading: Bool = false,
         isConfirmDisabled: Bool = false,
+        allowsBackdropDismiss: Bool = true,
+        onCancel: @escaping @MainActor () -> Void = {},
         onConfirm: @escaping @MainActor () -> Void
     ) -> some View {
         modifier(ConfirmationDialogModifier(
             isPresented: isPresented,
             dialogContent: .init(
                 title: title, message: message, cancelTitle: cancelTitle, confirmTitle: confirmTitle,
-                isDestructive: isDestructive, isLoading: isLoading, isConfirmDisabled: isConfirmDisabled
+                isDestructive: isDestructive, isLoading: isLoading, isConfirmDisabled: isConfirmDisabled,
+                allowsBackdropDismiss: allowsBackdropDismiss
             ),
+            onCancel: onCancel,
             onConfirm: onConfirm
         ))
     }
@@ -68,10 +73,12 @@ private struct ConfirmationDialogModifier: ViewModifier {
         let isDestructive: Bool
         let isLoading: Bool
         let isConfirmDisabled: Bool
+        let allowsBackdropDismiss: Bool
     }
 
     @Binding var isPresented: Bool
     let dialogContent: DialogContent
+    let onCancel: @MainActor () -> Void
     let onConfirm: @MainActor () -> Void
 
     @State private var id = UUID()
@@ -105,7 +112,11 @@ private struct ConfirmationDialogModifier: ViewModifier {
             isDestructive: dialogContent.isDestructive,
             isLoading: dialogContent.isLoading,
             isConfirmDisabled: dialogContent.isConfirmDisabled,
-            onCancel: { binding.wrappedValue = false },
+            allowsBackdropDismiss: dialogContent.allowsBackdropDismiss,
+            onCancel: {
+                onCancel()
+                binding.wrappedValue = false
+            },
             onConfirm: onConfirm
         )
     }
@@ -121,9 +132,12 @@ struct ConfirmationDialogLayer: View {
             Color.black.opacity(0.38)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
-                .onTapGesture { if !dialog.isLoading { dialog.onCancel() } }
+                .onTapGesture {
+                    if dialog.allowsBackdropDismiss, !dialog.isLoading { dialog.onCancel() }
+                }
                 .accessibilityLabel(dialog.cancelTitle)
                 .accessibilityAddTraits(.isButton)
+                .accessibilityHidden(!dialog.allowsBackdropDismiss)
 
             VStack(spacing: 0) {
                 Text(dialog.title)

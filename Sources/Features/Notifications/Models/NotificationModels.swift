@@ -124,7 +124,7 @@ nonisolated enum NotificationTargetResolver {
     private static let knownRoutes: Set<String> = [
         "reading", "reading-complete", "study", "decks", "dictionary", "authors",
         "collections", "my-readings", "discover", "profile", "library", "cards",
-        "notifications", "settings", "paywall", "widgets", "requests", "account-standing"
+        "notifications", "settings", "paywall", "widgets", "requests", "support", "account-standing"
     ]
 
     static func target(for notification: AppNotification) -> NotificationTarget {

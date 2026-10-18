@@ -2,6 +2,7 @@ import Foundation
 
 nonisolated enum SupportTopic: String, Codable, CaseIterable, Sendable {
     case contact, bug, billing, other, request
+    case accountStanding = "account_standing"
 }
 
 nonisolated enum SupportRequestKind: String, Codable, CaseIterable, Sendable {
@@ -67,6 +68,110 @@ nonisolated struct SupportTicketReceipt: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case status, createdAt
+        case ticketID = "ticketId"
+    }
+}
+
+nonisolated enum SupportAttachmentKind: String, Codable, Sendable {
+    case image, video, document
+}
+
+nonisolated enum SupportMessageAuthor: String, Codable, Sendable {
+    case user, agent, requester, system
+}
+
+nonisolated struct SupportAttachment: Codable, Equatable, Identifiable, Sendable {
+    let id: String
+    let kind: SupportAttachmentKind
+    let url: URL
+    let fileName: String
+    let contentType: String
+    let sizeBytes: Int
+    let width: Int?
+    let height: Int?
+    let durationMs: Int?
+    let createdAt: String
+}
+
+nonisolated struct SupportMessage: Codable, Equatable, Identifiable, Sendable {
+    let id: String
+    let authorType: SupportMessageAuthor
+    let body: String?
+    let createdAt: String
+    let attachments: [SupportAttachment]
+}
+
+nonisolated struct SupportConversationSummary: Codable, Equatable, Identifiable, Sendable {
+    struct LastMessage: Codable, Equatable, Sendable {
+        let body: String?
+        let authorType: SupportMessageAuthor
+    }
+
+    let id: String
+    let topic: SupportTopic
+    let requestKind: SupportRequestKind?
+    let status: String
+    let resolution: String?
+    let lastMessageAt: String
+    let createdAt: String
+    let updatedAt: String
+    let messageCount: Int
+    let unreadCount: Int
+    let lastMessage: LastMessage?
+}
+
+nonisolated struct SupportConversationPage: Equatable, Sendable {
+    let items: [SupportConversationSummary]
+    let nextCursor: String?
+    let hasMore: Bool
+}
+
+nonisolated struct SupportConversationDetail: Codable, Equatable, Sendable {
+    struct Ticket: Codable, Equatable, Sendable {
+        let id: String
+        let topic: SupportTopic
+        let requestKind: SupportRequestKind?
+        let status: String
+        let resolution: String?
+        let lastMessageAt: String
+        let createdAt: String
+        let updatedAt: String
+    }
+
+    struct Pagination: Codable, Equatable, Sendable {
+        let hasMore: Bool
+        let beforeMessageID: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case hasMore
+            case beforeMessageID = "beforeMessageId"
+        }
+    }
+
+    let ticket: Ticket
+    let messages: [SupportMessage]
+    let pagination: Pagination
+}
+
+nonisolated struct SupportMessagePage: Codable, Equatable, Sendable {
+    let items: [SupportMessage]
+    let pagination: SupportConversationDetail.Pagination
+}
+
+nonisolated struct SupportUnreadState: Codable, Equatable, Sendable {
+    let unreadCount: Int
+}
+
+nonisolated struct SupportUploadedAttachment: Codable, Equatable, Sendable {
+    let attachment: SupportAttachment
+}
+
+nonisolated struct SupportMessageReceipt: Codable, Equatable, Sendable {
+    let ticketID: String
+    let message: SupportMessage
+
+    private enum CodingKeys: String, CodingKey {
+        case message
         case ticketID = "ticketId"
     }
 }

@@ -50,6 +50,7 @@ nonisolated enum APIAuthorization: Sendable {
 nonisolated struct APIRequest<Response: Decodable & Sendable>: Sendable {
     let endpoint: APIEndpoint<Response>
     let body: Data?
+    let contentType: String?
     let authorization: APIAuthorization
     let idempotencyKey: UUID?
     let automaticallyAddsIdempotencyKey: Bool
@@ -65,6 +66,7 @@ nonisolated struct APIRequest<Response: Decodable & Sendable>: Sendable {
     ) {
         self.endpoint = endpoint
         body = nil
+        contentType = nil
         self.authorization = authorization
         self.idempotencyKey = idempotencyKey
         self.automaticallyAddsIdempotencyKey = automaticallyAddsIdempotencyKey
@@ -80,9 +82,27 @@ nonisolated struct APIRequest<Response: Decodable & Sendable>: Sendable {
     ) throws {
         self.endpoint = endpoint
         self.body = try APIJSON.makeEncoder().encode(body)
+        contentType = "application/json"
         self.authorization = authorization
         self.idempotencyKey = idempotencyKey
         self.automaticallyAddsIdempotencyKey = automaticallyAddsIdempotencyKey
+    }
+
+    init(
+        endpoint: APIEndpoint<Response>,
+        rawBody: Data,
+        contentType: String,
+        authorization: APIAuthorization = .requiredBearer,
+        idempotencyKey: UUID? = nil,
+        automaticallyAddsIdempotencyKey: Bool = true
+    ) {
+        self.endpoint = endpoint
+        body = rawBody
+        self.contentType = contentType
+        self.authorization = authorization
+        self.idempotencyKey = idempotencyKey
+        self.automaticallyAddsIdempotencyKey = automaticallyAddsIdempotencyKey
+        timeoutInterval = nil
     }
 }
 

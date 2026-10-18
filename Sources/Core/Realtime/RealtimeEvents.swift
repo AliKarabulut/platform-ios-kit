@@ -8,6 +8,7 @@ nonisolated enum RealtimeServerEvent: String, CaseIterable, Sendable {
     case dailyGoalUpdated = "daily_goal:updated"
     case notificationNew = "notification:new"
     case accountStandingChanged = "account:standing-changed"
+    case supportMessageCreated = "support:message_created"
     // The `games` capability's match room (`games-gateway.service.ts`).
     case gameLobby = "game:lobby"
     case gameRound = "game:round"

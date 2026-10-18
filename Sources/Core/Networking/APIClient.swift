@@ -148,7 +148,7 @@ nonisolated final class APIClient: Sendable {
 
         if let body = request.body {
             urlRequest.httpBody = body
-            urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            urlRequest.setValue(request.contentType ?? "application/json", forHTTPHeaderField: "Content-Type")
         }
         if let idempotencyKey {
             urlRequest.setValue(idempotencyKey, forHTTPHeaderField: "Idempotency-Key")

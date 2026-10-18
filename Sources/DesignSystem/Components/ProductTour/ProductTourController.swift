@@ -26,8 +26,14 @@ final class ProductTourController<Event: Sendable>: ObservableObject {
 
     @discardableResult
     func start() -> Bool {
+        start(at: nil)
+    }
+
+    @discardableResult
+    func start(at stepKey: String?) -> Bool {
         guard running == nil, !steps.isEmpty else { return false }
-        go(to: 0)
+        let index = stepKey.flatMap { key in steps.firstIndex { $0.key == key } } ?? 0
+        go(to: index)
         return true
     }
 
