@@ -28,8 +28,9 @@ nonisolated struct SignInSheetLedger: Codable, Equatable, Sendable {
 }
 
 nonisolated enum SignInSheetRules {
-    static let maximumAutomaticShowings = 5
-    static let appOpenInterval: TimeInterval = 3 * 24 * 60 * 60
+    static let maximumAutomaticShowings = 11
+    static let dailyShowings = 7
+    static let laterIntervalDays = 3
     static let ledgerKey = "\(AppKitHost.storagePrefix).signin-sheet.v1"
     static let appOpenDelay: Duration = .milliseconds(1500)
     static let worthKeepingDictionaryEntries = 5
@@ -63,7 +64,7 @@ nonisolated enum SignInSheetRules {
             if context.readingInProgress || !context.worthKeeping { return false }
             guard let lastShownAt = ledger.lastShownAt else { return true }
             guard let last = parseDate(lastShownAt) else { return true }
-            return context.now.timeIntervalSince(last) >= appOpenInterval
+            return daysBetween(last, context.now) >= appOpenIntervalDays(afterShowings: ledger.shown)
         case .profile, .onboardingLink:
             return false
         }
@@ -101,6 +102,17 @@ nonisolated enum SignInSheetRules {
             lastShownAt: ledger.lastShownAt,
             onboardingShown: ledger.onboardingShown
         )
+    }
+
+    static func appOpenIntervalDays(afterShowings shown: Int) -> Int {
+        shown < dailyShowings ? 1 : laterIntervalDays
+    }
+
+    private static func daysBetween(_ start: Date, _ end: Date) -> Int {
+        let calendar = Calendar.current
+        return calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: end)
+        ).day ?? 0
     }
 
     private static func parseDate(_ value: String) -> Date? {

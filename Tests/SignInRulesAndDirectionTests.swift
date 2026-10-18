@@ -31,10 +31,23 @@ final class SignInRulesAndDirectionTests: XCTestCase {
         XCTAssertFalse(SignInSheetRules.shouldShow(.appOpen, ledger: .init(), context: context(worth: false)),
                        "nothing worth keeping yet")
         XCTAssertFalse(SignInSheetRules.shouldShow(.appOpen, ledger: .init(), context: context(reading: true)))
-        let shown = SignInSheetRules.recordShowing(.init(), source: .appOpen, now: now.addingTimeInterval(-2 * 86_400))
-        XCTAssertEqual(shown.shown, 1)
-        XCTAssertFalse(SignInSheetRules.shouldShow(.appOpen, ledger: shown, context: context()), "two days is too soon")
-        let older = SignInSheetRules.recordShowing(.init(), source: .appOpen, now: now.addingTimeInterval(-3 * 86_400))
+        // Once a day for the first showings, then every three days.
+        let today = SignInSheetRules.recordShowing(.init(), source: .appOpen, now: now)
+        XCTAssertEqual(today.shown, 1)
+        XCTAssertFalse(SignInSheetRules.shouldShow(.appOpen, ledger: today, context: context()), "once a day")
+        let yesterday = SignInSheetRules.recordShowing(.init(), source: .appOpen, now: now.addingTimeInterval(-86_400))
+        XCTAssertTrue(SignInSheetRules.shouldShow(.appOpen, ledger: yesterday, context: context()))
+        let later = SignInSheetLedger(
+            shown: SignInSheetRules.dailyShowings,
+            lastShownAt: ISO8601DateFormatter().string(from: now.addingTimeInterval(-2 * 86_400)),
+            onboardingShown: true
+        )
+        XCTAssertFalse(SignInSheetRules.shouldShow(.appOpen, ledger: later, context: context()), "two days is too soon later on")
+        let older = SignInSheetLedger(
+            shown: SignInSheetRules.dailyShowings,
+            lastShownAt: ISO8601DateFormatter().string(from: now.addingTimeInterval(-3 * 86_400)),
+            onboardingShown: true
+        )
         XCTAssertTrue(SignInSheetRules.shouldShow(.appOpen, ledger: older, context: context()))
 
         XCTAssertEqual(SignInSheetRules.recordShowing(.init(), source: .profile, now: now), .init(), "an asked sheet is not counted")
