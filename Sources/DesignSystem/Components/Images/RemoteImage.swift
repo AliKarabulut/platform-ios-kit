@@ -95,9 +95,10 @@ private struct RemoteImageShimmer: View {
     }
 }
 
-/// Loads remote images for `RemoteImage`: decoded images stay in memory, one request serves every
-/// view asking for the same URL, and a transient failure is retried with backoff instead of
-/// leaving the view empty for good.
+/// Loads remote images for `RemoteImage`: decoded images stay in memory, the downloaded bytes stay
+/// in the shared `DiskCache` across launches (image URLs carry a content hash, so a file never goes
+/// stale), one request serves every view asking for the same URL, and a transient failure is
+/// retried with backoff instead of leaving the view empty for good.
 @MainActor
 final class RemoteImageLoader {
     static let shared = RemoteImageLoader()
@@ -111,8 +112,9 @@ final class RemoteImageLoader {
     private init() {
         memory.countLimit = 300
         let configuration = URLSessionConfiguration.default
-        configuration.urlCache = URLCache(memoryCapacity: 20 * 1024 * 1024, diskCapacity: 200 * 1024 * 1024)
-        configuration.requestCachePolicy = .returnCacheDataElseLoad
+        // DiskCache is the persistent cache; URLCache never kept these on disk
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 20
         configuration.waitsForConnectivity = false
         session = URLSession(configuration: configuration)
@@ -120,6 +122,11 @@ final class RemoteImageLoader {
 
     func cached(_ url: URL) -> UIImage? {
         memory.object(forKey: url as NSURL)
+    }
+
+    /// Drops the decoded images, for when the disk cache is cleared.
+    func clearMemory() {
+        memory.removeAllObjects()
     }
 
     /// An error means every attempt failed. The request is shared, so a view that leaves the screen
@@ -133,6 +140,11 @@ final class RemoteImageLoader {
         let session = session
         let task = Task<UIImage, Error> { [weak self] in
             defer { self?.inFlight[url] = nil }
+            // detached so the decode stays off the main actor
+            if let image = await Task.detached(priority: .userInitiated, operation: { await Self.readDisk(url) }).value {
+                self?.memory.setObject(image, forKey: url as NSURL)
+                return image
+            }
             var attempt = 0
             while true {
                 do {
@@ -156,6 +168,14 @@ final class RemoteImageLoader {
             throw LoadError.status(http.statusCode)
         }
         guard let image = UIImage(data: data) else { throw LoadError.undecodable }
+        Task.detached(priority: .utility) { _ = try? await DiskCache.shared.insert(data, for: url, kind: .images) }
+        return await image.byPreparingForDisplay() ?? image
+    }
+
+    private nonisolated static func readDisk(_ url: URL) async -> UIImage? {
+        guard let data = await DiskCache.shared.data(for: url, kind: .images), let image = UIImage(data: data) else {
+            return nil
+        }
         return await image.byPreparingForDisplay() ?? image
     }
 
