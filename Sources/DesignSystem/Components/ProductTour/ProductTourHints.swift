@@ -134,6 +134,93 @@ struct ProductTourTapHint: View {
     }
 }
 
+struct ProductTourSingleTapHint: View {
+    let frame: ProductTourFrame
+    let color: Color
+
+    private static let cycle: TimeInterval = 1.8
+    private static let tap = 0.28
+    private static let ringLife = 0.34
+
+    var body: some View {
+        let rect = frame.rect
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        HintClock(cycle: Self.cycle) { progress in
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: min(frame.radius, rect.height / 2))
+                    .fill(color)
+                    .frame(width: rect.width + 8, height: rect.height + 4)
+                    .opacity(highlightOpacity(progress))
+                    .offset(x: rect.minX - 4, y: rect.minY - 2)
+
+                if let progress {
+                    let life = ProductTourInterpolation.value(
+                        progress,
+                        [Self.tap, Self.tap + Self.ringLife],
+                        [0, 1]
+                    )
+                    Circle()
+                        .strokeBorder(color, lineWidth: HintMetrics.ringWidth)
+                        .frame(width: HintMetrics.ringSize, height: HintMetrics.ringSize)
+                        .scaleEffect(ProductTourInterpolation.value(life, [0, 1], [0.3, 1.7]))
+                        .opacity(ProductTourInterpolation.value(life, [0, 0.15, 1], [0, 0.8, 0]))
+                        .offset(
+                            x: center.x - HintMetrics.ringSize / 2,
+                            y: center.y - HintMetrics.ringSize / 2
+                        )
+                } else {
+                    Circle()
+                        .strokeBorder(color, lineWidth: HintMetrics.ringWidth)
+                        .frame(width: HintMetrics.ringSize, height: HintMetrics.ringSize)
+                        .opacity(0.5)
+                        .offset(
+                            x: center.x - HintMetrics.ringSize / 2,
+                            y: center.y - HintMetrics.ringSize / 2
+                        )
+                }
+
+                let finger = fingerState(progress)
+                HintFinger()
+                    .scaleEffect(finger.scale)
+                    .offset(y: finger.translateY)
+                    .opacity(finger.opacity)
+                    .offset(
+                        x: center.x - HintMetrics.fingerSize * HintMetrics.fingertip.x,
+                        y: center.y - HintMetrics.fingerSize * HintMetrics.fingertip.y
+                    )
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func highlightOpacity(_ progress: Double?) -> Double {
+        guard let progress else { return 0.2 }
+        return ProductTourInterpolation.value(
+            progress,
+            [0, 0.12, Self.tap, Self.tap + 0.08, 0.72, 0.88],
+            [0, 0.12, 0.3, 0.18, 0.18, 0]
+        )
+    }
+
+    private func fingerState(_ progress: Double?) -> (translateY: CGFloat, scale: CGFloat, opacity: Double) {
+        guard let progress else { return (4, 1, 1) }
+        let translateY = ProductTourInterpolation.value(
+            progress,
+            [0, 0.12, Self.tap, Self.tap + 0.08, 0.72, 0.88, 1],
+            [18, 8, 0, 8, 8, 18, 18]
+        )
+        let scale = ProductTourInterpolation.value(
+            progress,
+            [Self.tap - 0.04, Self.tap, Self.tap + 0.08],
+            [1, 0.88, 1]
+        )
+        let opacity = ProductTourInterpolation.value(progress, [0, 0.1, 0.72, 0.88], [0, 1, 1, 0])
+        return (translateY, scale, opacity)
+    }
+}
+
 struct ProductTourPressDragHint: View {
     let frame: ProductTourFrame
     let color: Color

@@ -13,6 +13,7 @@ final class ProductTourController<Event: Sendable>: ObservableObject {
     }
 
     @Published private(set) var running: Running?
+    @Published private(set) var isSuspended = false
 
     let steps: [Step]
     var onFinish: ((ProductTourOutcome, _ stepKey: String) -> Void)?
@@ -32,9 +33,20 @@ final class ProductTourController<Event: Sendable>: ObservableObject {
     @discardableResult
     func start(at stepKey: String?) -> Bool {
         guard running == nil, !steps.isEmpty else { return false }
+        isSuspended = false
         let index = stepKey.flatMap { key in steps.firstIndex { $0.key == key } } ?? 0
         go(to: index)
         return true
+    }
+
+    func suspend() {
+        guard running != nil else { return }
+        isSuspended = true
+    }
+
+    func resume() {
+        guard running != nil else { return }
+        isSuspended = false
     }
 
     func next() {
@@ -54,6 +66,7 @@ final class ProductTourController<Event: Sendable>: ObservableObject {
 
     func reset() {
         running = nil
+        isSuspended = false
     }
 
     private func forward() {
@@ -75,6 +88,7 @@ final class ProductTourController<Event: Sendable>: ObservableObject {
 
     private func finish(_ outcome: ProductTourOutcome, stepKey: String) {
         running = nil
+        isSuspended = false
         onFinish?(outcome, stepKey)
     }
 }

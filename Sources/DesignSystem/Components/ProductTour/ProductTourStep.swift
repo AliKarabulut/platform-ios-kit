@@ -22,12 +22,13 @@ nonisolated struct ProductTourStep<Event: Sendable>: Identifiable, Sendable {
     }
 
     enum Hint: Equatable, Sendable {
+        case tap(ProductTourTargetID)
         case doubleTap(ProductTourTargetID)
         case pressDrag(ProductTourTargetID)
 
         var target: ProductTourTargetID {
             switch self {
-            case let .doubleTap(target), let .pressDrag(target): target
+            case let .tap(target), let .doubleTap(target), let .pressDrag(target): target
             }
         }
     }
@@ -39,6 +40,8 @@ nonisolated struct ProductTourStep<Event: Sendable>: Identifiable, Sendable {
     var closesSheets = false
     var dims = true
     var hint: Hint?
+    var followUpHint: Hint?
+    var interactionTargets: [ProductTourTargetID] = []
     var settlesInSheet = false
     var reveals = false
     var isOptional = false

@@ -14,7 +14,7 @@ struct ProductTourStrings {
     var skip: String
     var next: String
     var finish: String
-    var tryIt: String
+    var tryIt: @MainActor (_ stepKey: String) -> String
 }
 
 struct ProductTourAppearance {
@@ -39,11 +39,27 @@ final class ProductTourHitRegions {
     private(set) var bubble: CGRect?
     private(set) var hole: CGRect?
     private(set) var blocksOutsideHole = false
+    private(set) var allowedHoles: [CGRect] = []
+    private(set) var blocksUnderlyingContent = false
 
     func update(hole: CGRect?, blocksOutsideHole: Bool) {
         isActive = true
         self.hole = hole
         self.blocksOutsideHole = blocksOutsideHole
+        allowedHoles = hole.map { [$0] } ?? []
+        blocksUnderlyingContent = blocksOutsideHole
+    }
+
+    func update(allowedHoles: [CGRect], blocksUnderlyingContent: Bool) {
+        isActive = true
+        hole = allowedHoles.first
+        blocksOutsideHole = blocksUnderlyingContent
+        self.allowedHoles = allowedHoles
+        self.blocksUnderlyingContent = blocksUnderlyingContent
+    }
+
+    func blockAll() {
+        update(allowedHoles: [], blocksUnderlyingContent: true)
     }
 
     func updateBubble(_ frame: CGRect?) {
@@ -55,13 +71,15 @@ final class ProductTourHitRegions {
         bubble = nil
         hole = nil
         blocksOutsideHole = false
+        allowedHoles = []
+        blocksUnderlyingContent = false
     }
 
     func capturesTouch(at point: CGPoint) -> Bool {
         guard isActive else { return false }
         if let bubble, bubble.contains(point) { return true }
-        guard blocksOutsideHole else { return false }
-        if let hole, hole.contains(point) { return false }
+        guard blocksUnderlyingContent else { return false }
+        if allowedHoles.contains(where: { $0.contains(point) }) { return false }
         return true
     }
 }
@@ -75,6 +93,7 @@ struct ProductTourOverlay<Event: Sendable>: View {
     var targets: ProductTourTargets = .shared
     var sheets: (any ProductTourSheetMonitor)?
     var hitRegions: ProductTourHitRegions = .shared
+    var blocksAllTouches = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -84,7 +103,7 @@ struct ProductTourOverlay<Event: Sendable>: View {
                 height: proxy.size.height + insets.top + insets.bottom
             )
             ZStack(alignment: .topLeading) {
-                if let running = controller.running {
+                if let running = controller.running, !controller.isSuspended {
                     RunningProductTour(
                         controller: controller,
                         running: running,
@@ -97,6 +116,9 @@ struct ProductTourOverlay<Event: Sendable>: View {
                         sheets: sheets,
                         hitRegions: hitRegions
                     )
+                } else if controller.running != nil || blocksAllTouches {
+                    let _ = hitRegions.blockAll()
+                    let _ = hitRegions.updateBubble(nil)
                 } else {
                     let _ = hitRegions.reset()
                 }
@@ -125,14 +147,33 @@ private enum TourTiming {
     static let move: TimeInterval = 0.26
     static let moveAnimation = Animation.timingCurve(0.455, 0.03, 0.515, 0.955, duration: move)
     static let fade = Animation.easeInOut(duration: move)
+    static let revealFade = Animation.easeInOut(duration: 0.3)
     static let measureEvery: Duration = .milliseconds(250)
     static let optionalGrace: Duration = .milliseconds(500)
 }
 
 private enum BubbleMetrics {
     static let maxWidth: CGFloat = 420
-    static let estimatedHeight: CGFloat = 180
+    static let estimatedHeight: CGFloat = 200
     static let mascotSize: CGFloat = 44
+}
+
+nonisolated enum ProductTourBubblePlacement {
+    static func undimmedTop(
+        hint: CGRect,
+        canvasHeight: CGFloat,
+        safeAreaTop: CGFloat,
+        estimatedHeight: CGFloat,
+        spacing: CGFloat
+    ) -> CGFloat {
+        let minimumTop = safeAreaTop + spacing
+        let maximumTop = max(minimumTop, canvasHeight - estimatedHeight - spacing)
+        let below = hint.maxY + spacing
+        if below <= maximumTop { return below }
+
+        let above = hint.minY - spacing - estimatedHeight
+        return min(max(above, minimumTop), maximumTop)
+    }
 }
 
 private struct RunningProductTour<Event: Sendable>: View {
@@ -149,7 +190,9 @@ private struct RunningProductTour<Event: Sendable>: View {
 
     @State private var measured: (step: String, frame: ProductTourFrame?)?
     @State private var hint: (step: String, frame: ProductTourFrame?)?
-    @State private var keptHole: TourHole?
+    @State private var bubbleHint: (step: String, frame: ProductTourFrame)?
+    @State private var followUpHint: (step: String, frame: ProductTourFrame?)?
+    @State private var interactionFrames: (step: String, frames: [ProductTourFrame])?
 
     private var step: ProductTourStep<Event> { running.step }
 
@@ -157,24 +200,39 @@ private struct RunningProductTour<Event: Sendable>: View {
         let frame = measured?.step == step.key ? measured?.frame : nil
         let measuredHole = frame.map(TourHole.init)
         let settles = step.settlesInSheet
-        let hole = measuredHole ?? (step.target != nil && !settles ? keptHole : nil)
+        let hole = measuredHole
+        let primaryHintFrame = hint?.step == step.key ? hint?.frame : nil
+        let secondaryHintFrame = followUpHint?.step == step.key ? followUpHint?.frame : nil
+        let activeHintFrame = secondaryHintFrame ?? primaryHintFrame
+        let activeGesture = secondaryHintFrame == nil ? step.hint : step.followUpHint
+        let bubbleHintFrame = bubbleHint?.step == step.key ? bubbleHint?.frame : activeHintFrame
+        let extras = interactionFrames?.step == step.key ? interactionFrames?.frames ?? [] : []
+        let allowedFrames = [frame, activeHintFrame].compactMap { $0 } + extras
+        let allowedHoles = step.waitsForNext ? [] : allowedFrames.map { TourHole($0).rect }
 
         ZStack(alignment: .topLeading) {
             if step.target == nil || hole != nil {
-                let _ = hitRegions.update(hole: hole?.rect, blocksOutsideHole: step.dims)
+                let _ = hitRegions.update(allowedHoles: allowedHoles, blocksUnderlyingContent: true)
                 spotlight(hole: hole, settles: settles)
-                hintLayer
-                bubbleLayer(hole: hole, settles: settles)
+                hintLayer(gesture: activeGesture, frame: activeHintFrame)
+                bubbleLayer(
+                    hole: hole,
+                    hintFrame: bubbleHintFrame?.rect,
+                    hasGestureHint: activeGesture != nil,
+                    settles: settles
+                )
                     .id(step.key)
                     .transition(.opacity.animation(TourTiming.fade))
             } else {
-                let _ = hitRegions.update(hole: nil, blocksOutsideHole: false)
+                let _ = hitRegions.blockAll()
                 let _ = hitRegions.updateBubble(nil)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .task(id: step.key) { await trackTarget(of: step) }
-        .task(id: step.key) { await trackHint(of: step) }
+        .task(id: step.key) { await trackHint(step.hint, of: step, slot: .primary) }
+        .task(id: step.key) { await trackHint(step.followUpHint, of: step, slot: .followUp) }
+        .task(id: step.key) { await trackInteractionTargets(of: step) }
         .onChange(of: step.key) { _ in
             UIAccessibility.post(notification: .layoutChanged, argument: nil)
         }
@@ -185,9 +243,26 @@ private struct RunningProductTour<Event: Sendable>: View {
     @ViewBuilder
     private func spotlight(hole: TourHole?, settles: Bool) -> some View {
         if step.dims, let hole {
-            TourSpotlight(hole: hole, size: size, dim: appearance.dim, ring: appearance.accent, animates: !settles)
+            let revealsAfterScroll = step.reveals
+            if revealsAfterScroll {
+                RevealedTourSpotlight(
+                    hole: hole,
+                    size: size,
+                    dim: appearance.dim,
+                    ring: appearance.accent
+                )
+                .id("revealed-\(step.key)")
+            } else {
+                TourSpotlight(
+                    hole: hole,
+                    size: size,
+                    dim: appearance.dim,
+                    ring: appearance.accent,
+                    animates: !settles
+                )
                 .id(settles ? "settled-\(step.key)" : "spotlight")
                 .transition(settles ? .opacity.animation(TourTiming.fade) : .identity)
+            }
         } else if step.dims {
             appearance.dim
                 .frame(width: size.width, height: size.height)
@@ -196,9 +271,14 @@ private struct RunningProductTour<Event: Sendable>: View {
     }
 
     @ViewBuilder
-    private var hintLayer: some View {
-        if let gesture = step.hint, hint?.step == step.key, let frame = hint?.frame {
+    private func hintLayer(
+        gesture: ProductTourStep<Event>.Hint?,
+        frame: ProductTourFrame?
+    ) -> some View {
+        if let gesture, let frame {
             switch gesture {
+            case .tap:
+                ProductTourSingleTapHint(frame: frame, color: appearance.accent)
             case .doubleTap:
                 ProductTourTapHint(frame: frame, color: appearance.accent)
             case .pressDrag:
@@ -209,7 +289,12 @@ private struct RunningProductTour<Event: Sendable>: View {
 
     // MARK: Bubble
 
-    private func bubbleLayer(hole: TourHole?, settles: Bool) -> some View {
+    private func bubbleLayer(
+        hole: TourHole?,
+        hintFrame: CGRect?,
+        hasGestureHint: Bool,
+        settles: Bool
+    ) -> some View {
         let width = min(size.width - AppSpacing.four * 2, BubbleMetrics.maxWidth)
         let above: Bool = {
             guard let hole else { return false }
@@ -222,7 +307,17 @@ private struct RunningProductTour<Event: Sendable>: View {
         var bottom: CGFloat = 0
         if !step.dims {
             alignment = .top
-            top = safeAreaTop + AppSpacing.two
+            if let hintFrame {
+                top = ProductTourBubblePlacement.undimmedTop(
+                    hint: hintFrame,
+                    canvasHeight: size.height,
+                    safeAreaTop: safeAreaTop,
+                    estimatedHeight: BubbleMetrics.estimatedHeight,
+                    spacing: AppSpacing.three + (hasGestureHint ? AppSpacing.six : 0)
+                )
+            } else {
+                top = safeAreaTop + AppSpacing.two
+            }
         } else if let hole {
             if above {
                 alignment = .bottom
@@ -312,13 +407,13 @@ private struct RunningProductTour<Event: Sendable>: View {
             }
             .buttonStyle(TourPrimaryButtonStyle(fill: appearance.accent, ink: appearance.accentInk))
         } else if let target = step.target, targets.hasAction(target) {
-            Button(strings.tryIt) {
+            Button(strings.tryIt(step.key)) {
                 AppHaptics.play(.selection)
                 targets.tryIt(target)
             }
             .buttonStyle(TourPrimaryButtonStyle(fill: appearance.accent, ink: appearance.accentInk))
         } else {
-            Text(strings.tryIt)
+            Text(strings.tryIt(step.key))
                 .appText(AppType.footnote, weight: .semibold)
                 .foregroundStyle(appearance.tertiaryText)
         }
@@ -335,10 +430,6 @@ private struct RunningProductTour<Event: Sendable>: View {
             }
         }
         measured = (key, frame)
-        if let frame {
-            let next = TourHole(frame)
-            if keptHole != next { keptHole = next }
-        }
     }
 
     private func trackTarget(of step: ProductTourStep<Event>) async {
@@ -393,15 +484,32 @@ private struct RunningProductTour<Event: Sendable>: View {
         }
     }
 
-    private func trackHint(of step: ProductTourStep<Event>) async {
-        guard let target = step.hint?.target else { return }
+    private enum HintSlot {
+        case primary
+        case followUp
+    }
+
+    private func trackHint(
+        _ gesture: ProductTourStep<Event>.Hint?,
+        of step: ProductTourStep<Event>,
+        slot: HintSlot
+    ) async {
+        guard let target = gesture?.target else { return }
         let key = step.key
         let tracker = SettleTracker()
         defer { tracker.stop() }
         let measure: @MainActor () async -> Void = {
             let frame = await targets.measure(target)
             guard tracker.isActive else { return }
-            if hint?.step != key || hint?.frame != frame { hint = (key, frame) }
+            switch slot {
+            case .primary:
+                if let frame { bubbleHint = (key, frame) }
+                if hint?.step != key || hint?.frame != frame { hint = (key, frame) }
+            case .followUp:
+                if followUpHint?.step != key || followUpHint?.frame != frame {
+                    followUpHint = (key, frame)
+                }
+            }
         }
         tracker.registrations.append(targets.observeReadiness { id in
             guard id == target else { return }
@@ -411,6 +519,36 @@ private struct RunningProductTour<Event: Sendable>: View {
             await measure()
             try? await Task.sleep(for: TourTiming.measureEvery)
         }
+    }
+
+    private func trackInteractionTargets(of step: ProductTourStep<Event>) async {
+        guard !step.interactionTargets.isEmpty else { return }
+        let key = step.key
+        let tracker = SettleTracker()
+        defer { tracker.stop() }
+        let measure: @MainActor () async -> Void = {
+            var frames: [ProductTourFrame] = []
+            for target in step.interactionTargets {
+                if let frame = await targets.measure(target) { frames.append(frame) }
+            }
+            guard tracker.isActive else { return }
+            let current = interactionFrames?.step == key ? interactionFrames?.frames ?? [] : []
+            guard !Self.frames(current, areCloseTo: frames) else { return }
+            interactionFrames = (key, frames)
+        }
+        let targetSet = Set(step.interactionTargets)
+        tracker.registrations.append(targets.observeReadiness { id in
+            guard targetSet.contains(id) else { return }
+            Task { await measure() }
+        })
+        while !Task.isCancelled {
+            await measure()
+            try? await Task.sleep(for: TourTiming.measureEvery)
+        }
+    }
+
+    private static func frames(_ lhs: [ProductTourFrame], areCloseTo rhs: [ProductTourFrame]) -> Bool {
+        lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { $0.isClose(to: $1) }
     }
 }
 
@@ -451,6 +589,22 @@ private struct TourSpotlight: View {
         .animation(animates ? TourTiming.moveAnimation : nil, value: hole)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+private struct RevealedTourSpotlight: View {
+    let hole: TourHole
+    let size: CGSize
+    let dim: Color
+    let ring: Color
+
+    @State private var isVisible = false
+
+    var body: some View {
+        TourSpotlight(hole: hole, size: size, dim: dim, ring: ring, animates: false)
+            .opacity(isVisible ? 1 : 0)
+            .animation(TourTiming.revealFade, value: isVisible)
+            .onAppear { isVisible = true }
     }
 }
 
