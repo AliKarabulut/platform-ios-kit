@@ -60,6 +60,7 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
     /// never the page.
     @State private var headerScroll = HeaderScrollTracker()
     @State private var topButton = ScrollToTopTracker()
+    @StateObject private var padKeyboard = PadKeyboardTracker()
 
     private var hasHeader: Bool { Header.self != EmptyView.self }
     private var hasFooter: Bool { Footer.self != EmptyView.self }
@@ -69,13 +70,20 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
     var body: some View {
         GeometryReader { proxy in
             let safeBottom = proxy.safeAreaInsets.bottom
+            // The tab pager already lets the keyboard cover its pages.
+            let keyboardLift = placement == .tab ? 0 : padKeyboard.lift(above: safeBottom)
             ZStack(alignment: .top) {
-                framedBody(viewportHeight: max(0, proxy.size.height - footerHeight), safeBottom: safeBottom)
+                framedBody(
+                    viewportHeight: max(0, proxy.size.height - footerHeight - (hasFooter ? 0 : keyboardLift)),
+                    safeBottom: safeBottom
+                )
                     .environment(\.appScreenSize, proxy.size)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if hasHeader, !scrolls { headerLayer }
                     }
-                    .safeAreaInset(edge: .bottom, spacing: 0) { footerLayer(safeBottom: safeBottom) }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        footerLayer(safeBottom: safeBottom, keyboardLift: keyboardLift)
+                    }
 
                 // The bars sit beside the page, not on it: a modifier on the scroll view can be
                 // carried along with its content and scroll away with it.
@@ -96,6 +104,17 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
                         .allowsHitTesting(false)
                 }
             }
+        }
+        // On iPad the keyboard is followed by `padKeyboard`, never by the system safe area too.
+        .ignoresSafeArea(PadKeyboardTracker.isActive ? .keyboard : [], edges: .bottom)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) {
+            padKeyboard.received($0)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) {
+            padKeyboard.received($0)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) {
+            padKeyboard.received($0)
         }
         .background(AppColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -261,13 +280,13 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
     // MARK: Footer
 
     @ViewBuilder
-    private func footerLayer(safeBottom: CGFloat) -> some View {
+    private func footerLayer(safeBottom: CGFloat, keyboardLift: CGFloat) -> some View {
         if hasFooter {
             VStack(spacing: AppSpacing.two) { footer() }
                 .padding(.horizontal, AppSpacing.four)
                 .frame(maxWidth: AppLayout.maximumContentWidth)
                 .padding(.top, AppSpacing.three)
-                .padding(.bottom, AppScreenMetrics.bottomInset(safeAreaBottom: safeBottom) - safeBottom)
+                .padding(.bottom, AppScreenMetrics.bottomInset(safeAreaBottom: safeBottom) - safeBottom + keyboardLift)
                 .frame(maxWidth: .infinity)
                 .background(AppColor.background)
                 .overlay(alignment: .top) {
@@ -280,6 +299,8 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
                             .onChange(of: proxy.size.height) { footerHeight = $0 }
                     }
                 }
+        } else if keyboardLift > 0 {
+            Color.clear.frame(height: keyboardLift)
         }
     }
 }
@@ -433,6 +454,61 @@ private struct NativeContentTopMargin: ViewModifier {
     }
 }
 
+/// On iPad the page lifts its footer over the keyboard itself rather than through SwiftUI's keyboard
+/// safe area. With a hardware keyboard or Apple Pencil iPadOS shows a small floating bar: it reports
+/// the bar's height and then takes it back, so following every report lifted the footer and dropped
+/// it again under the bar. iPadOS says ahead when the bar is coming, so its first height is kept for
+/// as long as it is up: the footer moves once, to the right place.
+@MainActor
+private final class PadKeyboardTracker: ObservableObject {
+    static let isActive = UIDevice.current.userInterfaceIdiom == .pad
+    /// Used only when the floating bar comes without reporting any height.
+    private static let floatingBarFallback: CGFloat = 76
+
+    /// How far the keyboard reaches up from the bottom of the window.
+    @Published private(set) var height: CGFloat = 0
+    private var isShown = false
+    /// The floating bar's height, kept while it is up.
+    private var barHeight: CGFloat?
+
+    private static var barExpected: Bool {
+        guard let context = UITextInputContext.current() else { return false }
+        return context.isHardwareKeyboardInputExpected || context.isPencilInputExpected
+    }
+
+    func lift(above safeBottom: CGFloat) -> CGFloat { max(0, height - safeBottom) }
+
+    func received(_ notification: Notification) {
+        guard Self.isActive else { return }
+        let reported = overlap(notification)
+        if notification.name == UIResponder.keyboardWillHideNotification {
+            isShown = false
+            barHeight = nil
+        } else if !isShown, reported > 0 || notification.name == UIResponder.keyboardWillShowNotification {
+            isShown = true
+            if Self.barExpected { barHeight = reported > 0 ? reported : Self.floatingBarFallback }
+        }
+        // A taller report while the bar is kept is the full keyboard opened from it.
+        let target = isShown ? max(reported, barHeight ?? 0) : 0
+        guard target != height else { return }
+        withAnimation(.easeOut(duration: duration(notification))) { height = target }
+    }
+
+    private func duration(_ notification: Notification) -> Double {
+        let value = notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double
+        return value.map { $0 > 0 ? $0 : 0.25 } ?? 0.25
+    }
+
+    private func overlap(_ notification: Notification) -> CGFloat {
+        guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+              let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let window = scene.keyWindow
+        else { return 0 }
+        let local = window.convert(frame, from: scene.screen.coordinateSpace)
+        return max(0, window.bounds.maxY - local.minY)
+    }
+}
+
 @MainActor
 private final class ScrollToTopTracker: ObservableObject {
     @Published private(set) var isVisible = false
@@ -573,6 +649,7 @@ private struct TopBar<Header: View>: View {
     @ViewBuilder let header: () -> Header
 
     private var fadeShare: CGFloat { 0.6 }
+    private static var pressOverhang: CGFloat { 16 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -584,7 +661,16 @@ private struct TopBar<Header: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .environment(\.headerControlsOpacity, controlsOpacity)
                     .frame(height: max(0, headerHeight + tracker.offset), alignment: .bottom)
-                    .clipped()
+                    // Only the top edge hides the header as it scrolls away; the others leave room
+                    // for a pressed button, which grows past the header's frame.
+                    .mask {
+                        Rectangle().padding(EdgeInsets(
+                            top: 0,
+                            leading: -Self.pressOverhang,
+                            bottom: -Self.pressOverhang,
+                            trailing: -Self.pressOverhang
+                        ))
+                    }
                     .allowsHitTesting(headerHeight == 0 || tracker.offset > -headerHeight)
             }
             if fades {

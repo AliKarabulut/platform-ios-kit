@@ -31,7 +31,7 @@ struct NavigationHeader: View {
                     .contentShape(Circle())
                     .headerGlass(in: Circle())
             }
-            .buttonStyle(FadeButtonStyle(pressedOpacity: 0.6))
+            .buttonStyle(HeaderButtonStyle())
             .accessibilityLabel(backLabel ?? backAccessibilityLabel)
             .accessibilityIdentifier("nav.back")
 
@@ -71,7 +71,7 @@ struct NavigationHeader: View {
                 .contentShape(Capsule())
                 .headerGlass(in: Capsule())
             }
-            .buttonStyle(FadeButtonStyle(pressedOpacity: 0.6))
+            .buttonStyle(HeaderButtonStyle())
             .disabled(action.isDisabled || action.isLoading)
             .opacity(action.isDisabled || action.isLoading ? 0.35 : 1)
             .accessibilityLabel(action.title)
@@ -85,11 +85,24 @@ struct NavigationHeader: View {
 extension View {
     @ViewBuilder func headerGlass(in shape: some Shape) -> some View {
         if #available(iOS 26.0, *) {
-            glassEffect(.regular.interactive(), in: shape)
+            // Not `.interactive()`: its press bulge is fixed and too large; HeaderButtonStyle scales instead.
+            glassEffect(.regular, in: shape)
         } else {
             background(.ultraThinMaterial, in: shape)
                 .overlay(shape.stroke(AppColor.separator, lineWidth: 1 / UIScreen.main.scale))
         }
+    }
+}
+
+/// The press style for header glass buttons: a slight swell and fade.
+struct HeaderButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 1.05 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 
