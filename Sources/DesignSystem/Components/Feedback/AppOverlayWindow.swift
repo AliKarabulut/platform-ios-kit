@@ -46,11 +46,13 @@ enum AppOverlayStrings {
     static var close = "Close"
 }
 
-/// The separate window cannot inherit the layout direction from the app's root view.
+/// The separate window cannot inherit the layout direction or the locale from the app's root view.
 @MainActor
 final class AppOverlaySettings: ObservableObject {
     static let shared = AppOverlaySettings()
     @Published var layoutDirection: LayoutDirection = .leftToRight
+    /// Dates and numbers in a toast or dialog follow the app's language, as the root's do.
+    @Published var locale: Locale = .current
     private init() {}
 }
 
@@ -58,6 +60,8 @@ struct AppOverlayInstaller: UIViewRepresentable {
     let interfaceStyle: UIUserInterfaceStyle
     let layoutDirection: LayoutDirection
     let closeLabel: String
+    /// Read from the root's environment, where the app sets its interface language.
+    @Environment(\.locale) private var locale
 
     func makeUIView(context: Context) -> InstallerView { InstallerView() }
 
@@ -65,6 +69,9 @@ struct AppOverlayInstaller: UIViewRepresentable {
         AppOverlayStrings.close = closeLabel
         if AppOverlaySettings.shared.layoutDirection != layoutDirection {
             AppOverlaySettings.shared.layoutDirection = layoutDirection
+        }
+        if AppOverlaySettings.shared.locale != locale {
+            AppOverlaySettings.shared.locale = locale
         }
         view.interfaceStyle = interfaceStyle
         AppOverlayWindow.setInterfaceStyle(interfaceStyle)
@@ -112,5 +119,6 @@ private struct AppOverlayRoot: View {
             .ignoresSafeArea()
         }
         .environment(\.layoutDirection, settings.layoutDirection)
+        .environment(\.locale, settings.locale)
     }
 }
