@@ -27,16 +27,25 @@ struct SystemNarrationAudioPlayerBuilder: NarrationAudioPlayerBuilding {
     }
 }
 
+/// Every session change goes through one serial queue. Deactivating is slow and nothing waits on
+/// it, so it runs there instead of on the main thread; activating waits for any deactivation still
+/// queued, so a narration that starts right after another ended is never silenced by it.
 @MainActor
 struct SystemNarrationAudioSession: NarrationAudioSessionManaging {
+    nonisolated private static let queue = DispatchQueue(label: "\(AppKitHost.logSubsystem).narration-audio-session", qos: .userInitiated)
+
     func activate() throws {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-        try session.setActive(true)
+        try Self.queue.sync {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            try session.setActive(true)
+        }
     }
 
     func deactivate() {
-        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        Self.queue.async {
+            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        }
     }
 }
 

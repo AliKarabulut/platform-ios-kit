@@ -11,6 +11,7 @@ struct SelectionNarrationDependencies {
 }
 
 nonisolated enum SelectionNarrationSource: String, Sendable {
+    case onboardingIntro = "onboarding_intro"
     case readerSheet = "reader_sheet"
     case readerToolbar = "reader_toolbar"
     case dictTerm = "dict_term"
