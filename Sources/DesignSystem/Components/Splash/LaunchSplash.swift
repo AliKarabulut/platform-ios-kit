@@ -1,3 +1,4 @@
+import Darwin
 import QuartzCore
 import SwiftUI
 import UIKit
@@ -102,12 +103,46 @@ final class FrameSteadinessWaiter: NSObject {
     }
 }
 
+/// What a splash view draws from: the stage, when its intro started and how fast it plays.
+struct LaunchSplashContext: Equatable {
+    var stage: LaunchSplashModel.Stage
+    /// When the intro began (`nil` while the launch frame is held). A splash computes every frame
+    /// from `elapsed(at:)`, so a dropped frame never stretches the choreography.
+    var startedAt: Date?
+    /// 1 normally; above 1 on the fast path, when startup already took long.
+    var speed: Double
+
+    /// Intro seconds at `date`, in the splash's own (speed-adjusted) time.
+    func elapsed(at date: Date) -> Double {
+        guard let startedAt else { return 0 }
+        return max(0, date.timeIntervalSince(startedAt)) * speed
+    }
+}
+
+/// How long ago the process started (the kernel's start time of this process).
+enum LaunchClock {
+    static var processAge: TimeInterval {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0 else { return 0 }
+        let start = info.kp_proc.p_un.__p_starttime
+        let started = Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000
+        return max(0, Date().timeIntervalSince1970 - started)
+    }
+}
+
 /// Hosts an app's first screen under an animated splash that starts from the static launch
-/// screen's exact frame (`UILaunchScreen` / `LaunchScreen.storyboard`).
+/// screen's exact frame (`UILaunchScreen`).
 ///
-/// - The splash view receives the current stage: it draws the launch frame in `.launchFrame`,
-///   plays its intro from `.intro`, loops in `.holding`. Under Reduce Motion the host skips the
-///   intro, holds the launch frame until ready and fades it out.
+/// - The splash view receives a `LaunchSplashContext`: it draws the launch frame in
+///   `.launchFrame`, plays its intro from `.intro`, loops in `.holding`. Under Reduce Motion the
+///   host skips the intro, holds the launch frame until ready and fades it out.
+/// - Before the intro the host waits (at most `readyWait`) for the app to be ready and then for
+///   steady frames, so the first screen's heavy first render happens under the still launch frame
+///   instead of freezing the intro halfway.
+/// - Fast path: when the process is already older than `slowStartThreshold` as the intro begins,
+///   the intro plays at `fastSpeed`, so a slow start is not made longer by a full intro.
 /// - The splash is drawn in the system appearance read at launch, the one the launch screen used,
 ///   so an in-app Light / Dark override never flashes; the handover cross-fades into the app's
 ///   choice.
@@ -117,30 +152,41 @@ struct LaunchSplashHost<Content: View, Splash: View>: View {
     private let isReady: Bool
     private let introDuration: TimeInterval
     private let exitDuration: TimeInterval
+    private let slowStartThreshold: TimeInterval
+    private let fastSpeed: Double
+    private let readyWait: TimeInterval
     private let content: Content
-    private let splash: (LaunchSplashModel.Stage) -> Splash
+    private let splash: (LaunchSplashContext) -> Splash
 
     @StateObject private var model: LaunchSplashModel
     @State private var launchColorScheme: ColorScheme?
+    @State private var startedAt: Date?
+    @State private var speed: Double = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var appColorScheme
 
     /// - Parameters:
     ///   - isReady: the app's startup work is done (session restored, first screen decided).
     ///   - skip: show no splash (UI tests).
-    ///   - introDuration: how long the splash's intro plays before it may leave.
+    ///   - introDuration: how long the splash's intro plays (at speed 1) before it may leave.
     ///   - exitDuration: the handover cross-fade.
     init(
         isReady: Bool,
         skip: Bool,
         introDuration: TimeInterval,
         exitDuration: TimeInterval = 0.35,
+        slowStartThreshold: TimeInterval = 1.5,
+        fastSpeed: Double = 1.4,
+        readyWait: TimeInterval = 0.8,
         @ViewBuilder content: () -> Content,
-        @ViewBuilder splash: @escaping (LaunchSplashModel.Stage) -> Splash
+        @ViewBuilder splash: @escaping (LaunchSplashContext) -> Splash
     ) {
         self.isReady = isReady
         self.introDuration = introDuration
         self.exitDuration = exitDuration
+        self.slowStartThreshold = slowStartThreshold
+        self.fastSpeed = fastSpeed
+        self.readyWait = readyWait
         self.content = content()
         self.splash = splash
         _model = StateObject(wrappedValue: LaunchSplashModel(skip: skip))
@@ -153,7 +199,7 @@ struct LaunchSplashHost<Content: View, Splash: View>: View {
                 .scaleEffect(contentScale)
                 .accessibilityHidden(model.stage.covers)
             if model.stage != .finished {
-                splash(model.stage)
+                splash(LaunchSplashContext(stage: model.stage, startedAt: startedAt, speed: speed))
                     .environment(\.colorScheme, launchColorScheme ?? appColorScheme)
                     .opacity(model.stage == .exiting ? 0 : 1)
                     .scaleEffect(model.stage == .exiting && !reduceMotion ? 1.06 : 1)
@@ -171,9 +217,18 @@ struct LaunchSplashHost<Content: View, Splash: View>: View {
                 model.introFinished()
                 return
             }
+            // Let the first screen's startup work (and its first, heaviest render) happen under the
+            // still launch frame rather than in the middle of the intro, for up to `readyWait`.
+            let waitStart = Date()
+            while !model.isReady, Date().timeIntervalSince(waitStart) < readyWait {
+                try? await Task.sleep(nanoseconds: 16_000_000)
+            }
             await FrameSteadinessWaiter().wait(maxWait: 0.6)
+            let playSpeed = LaunchClock.processAge > slowStartThreshold ? fastSpeed : 1
+            speed = playSpeed
+            startedAt = Date()
             model.begin()
-            try? await Task.sleep(nanoseconds: UInt64(introDuration * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(introDuration / playSpeed * 1_000_000_000))
             model.introFinished()
         }
         .onChange(of: isReady) { ready in
