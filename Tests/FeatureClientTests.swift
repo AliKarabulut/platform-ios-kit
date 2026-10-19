@@ -50,6 +50,28 @@ final class FeatureClientTests: XCTestCase {
         XCTAssertEqual(answer?["option_id"] as? String, "o2")
     }
 
+    // MARK: Live audience
+
+    func testTheLiveAudienceAsksForItsAreaAndKeepsAMissingNumberMissing() async throws {
+        KitHTTPStub.reset { request in
+            switch request.query["area"] {
+            case "games":
+                .json(200, KitHTTPStub.envelope(#"{"area":"games","online":null,"as_of":null}"#))
+            default:
+                .json(200, KitHTTPStub.envelope(#"{"area":"app","online":40,"as_of":"2026-10-19T10:15:00.000Z"}"#))
+            }
+        }
+        let client = LiveAudienceClient(apiClient: try KitHTTPStub.client())
+
+        let app = try await client.audience(.app)
+        XCTAssertEqual(app.area, .app)
+        XCTAssertEqual(app.online, 40)
+        XCTAssertNotNil(app.asOf)
+        let games = try await client.audience(.games)
+        XCTAssertEqual(games, .unknown(.games))
+        XCTAssertEqual(KitHTTPStub.requests("GET", "/live-audience").map { $0.query["area"] }, ["app", "games"])
+    }
+
     // MARK: Onboarding
 
     func testTheScaleIsRankedAndTheLanguageSearchIsNormalised() async throws {

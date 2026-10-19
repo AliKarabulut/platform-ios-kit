@@ -89,6 +89,10 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
 - Activity goes through `ActivityTracker.action` (held while the socket is down); an app passes
   its `SessionReplay` to `AppRealtime` and `ActivityReporter`, and calls
   `AppRealtime.sessionRenewed()` after a sign-in that keeps the same user and install.
+- A "N people online" figure comes only from `LiveAudienceClient` (`Features/LiveAudience`, the
+  backend's `GET /live-audience`): the server's smoothed, rounded number, the same for every
+  reader. `online == nil` (below the server's floor, warm-up, an area the app lacks) shows no
+  number — the view words something else, never "0 online" and never a number of its own.
 - The paywall is opened only through `PaywallPresenter.present(source:)`; features gate Free-plan
   actions with `QuotaGuard.shared.allow(_:)` and `QuotaGuard.shared.handleError(_:)`
   (`Features/Subscription/Presentation/`). The app draws the paywall screen in a host modifier,
