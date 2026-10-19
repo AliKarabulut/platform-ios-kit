@@ -171,6 +171,7 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
                 })
             column(lazy: kind == .lazyScroll)
                 .environment(\.appScreenFillBottom, viewportHeight - bottomPadding(safeBottom: safeBottom))
+                .environment(\.appScreenScroller, AppScreenScroller(proxy: proxy, viewportHeight: viewportHeight))
                 .padding(.bottom, bottomPadding(safeBottom: safeBottom))
                 .frame(maxWidth: .infinity, minHeight: viewportHeight, alignment: .top)
                 .coordinateSpace(name: AppScreenFill.coordinateSpace)
@@ -799,6 +800,62 @@ extension AppScreen where Header == EmptyView {
             showsOfflineBanner: showsOfflineBanner, onRefresh: onRefresh,
             header: { EmptyView() }, content: content, footer: footer
         )
+    }
+}
+
+// MARK: Revealing content that appears below the fold
+
+/// The page's scroll view and the height it shows above the footer, for content that must bring
+/// itself into view (`revealInAppScreenOnAppear`).
+struct AppScreenScroller {
+    let proxy: ScrollViewProxy
+    let viewportHeight: CGFloat
+}
+
+private struct AppScreenScrollerKey: EnvironmentKey {
+    static let defaultValue: AppScreenScroller? = nil
+}
+
+extension EnvironmentValues {
+    var appScreenScroller: AppScreenScroller? {
+        get { self[AppScreenScrollerKey.self] }
+        set { self[AppScreenScrollerKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// When this view appears (after its insertion has laid out) and its bottom lies below the
+    /// visible part of the page (above the footer), the page scrolls just enough to show it all;
+    /// a view already in view does not move the page. `id` must be unique on the page.
+    func revealInAppScreenOnAppear(id: String) -> some View {
+        modifier(AppScreenRevealModifier(id: id))
+    }
+}
+
+private struct AppScreenRevealModifier: ViewModifier {
+    let id: String
+    @Environment(\.appScreenScroller) private var scroller
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var bottom: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .id(id)
+            .background {
+                GeometryReader { proxy in
+                    let maxY = proxy.frame(in: .named(AppScreenMetrics.scrollSpace)).maxY
+                    Color.clear
+                        .onAppear { bottom = maxY }
+                        .onChange(of: maxY) { bottom = $0 }
+                }
+            }
+            .task {
+                try? await Task.sleep(for: .milliseconds(220))
+                guard !Task.isCancelled, let scroller, bottom > scroller.viewportHeight - AppSpacing.two else { return }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
+                    scroller.proxy.scrollTo(id, anchor: .bottom)
+                }
+            }
     }
 }
 
