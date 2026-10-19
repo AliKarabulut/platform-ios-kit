@@ -99,7 +99,7 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
 ## Media cache: the one way an app loads images and audio
 
 Everything is product-free and shared by every app; an app only decides which URLs to prefetch
-and when.
+and when. The pattern: `~/ai-documents/rehber/94-native-swiftui-uygulama-temeli.md` § 8e.
 
 | Piece | File | What it does |
 | --- | --- | --- |
