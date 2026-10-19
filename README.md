@@ -81,7 +81,11 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
 - Downloaded files (narration audio, remote images) live in `DiskCache.shared`; a "clear cache"
   action calls `DiskCache.shared.clear()` and `RemoteImageLoader.shared.clearMemory()`.
 - `appBottomSheet` hangs its panel on a layer of its own over the modified view, so a page may
-  carry its own sheets; the layer takes touches only while the sheet is up.
+  carry its own sheets; the layer takes touches only while the sheet is up. `onDismiss` runs as
+  the sheet starts to hide, `onDismissed` once it has finished: push the next page from there, never
+  in the same tick as the close. Keep a sheet's `id` and content unchanged while it hides.
+- A pushed page that hides the navigation bar gets the edge swipe back from `AppScreen` (placement
+  `.pushed`) or `appInteractivePop()`; the swipe is refused on a stack's root and during a transition.
 - Activity goes through `ActivityTracker.action` (held while the socket is down); an app passes
   its `SessionReplay` to `AppRealtime` and `ActivityReporter`, and calls
   `AppRealtime.sessionRenewed()` after a sign-in that keeps the same user and install.

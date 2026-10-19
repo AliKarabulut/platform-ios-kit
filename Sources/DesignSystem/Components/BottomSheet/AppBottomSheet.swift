@@ -130,6 +130,10 @@ private extension AppBottomSheetDetent {
 }
 
 extension View {
+    /// - Parameters:
+    ///   - onDismiss: called as the sheet starts to hide.
+    ///   - onDismissed: called once the hide animation has finished, for work that must not run
+    ///     under the moving sheet (pushing the next page after a sheet's "continue").
     func appBottomSheet<SheetContent: View>(
         isPresented: Binding<Bool>,
         id: String,
@@ -139,6 +143,7 @@ extension View {
         coordinator: BottomSheetCoordinator? = nil,
         configuration: AppBottomSheetConfiguration = AppBottomSheetConfiguration(),
         onDismiss: (() -> Void)? = nil,
+        onDismissed: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> SheetContent
     ) -> some View {
         modifier(
@@ -151,6 +156,7 @@ extension View {
                 coordinator: coordinator ?? .shared,
                 configuration: configuration,
                 onDismiss: onDismiss,
+                onDismissed: onDismissed,
                 sheetContent: content
             )
         )
@@ -166,6 +172,7 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
     let coordinator: BottomSheetCoordinator?
     let configuration: AppBottomSheetConfiguration
     let onDismiss: (() -> Void)?
+    let onDismissed: (() -> Void)?
     @ViewBuilder let sheetContent: () -> SheetContent
     @State private var panelState: FloatingPanelState? = .hidden
     @State private var hasPresented = false
@@ -180,6 +187,11 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
     /// One frame and a little: long enough for freshly mounted content to lay out and report its
     /// size before the panel starts to move.
     private static var contentLayout: Duration { .milliseconds(34) }
+    /// How long the hide below takes to come to rest: the 0.24 s ease-out, or FloatingPanel's
+    /// default spring (response 0.25) on iOS 17 and earlier.
+    private static var dismissalSettle: Duration { .milliseconds(300) }
+    /// When hidden content is unmounted, counted from the start of the hide.
+    private static var contentUnmount: Duration { .milliseconds(400) }
 
     func body(content: Content) -> some View {
         // The panel hangs on an empty layer over the view it modifies, never on the view itself:
@@ -263,8 +275,13 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
             withAnimation(.easeOut(duration: 0.24)) { panelState = .hidden }
             coordinator?.unregister(id: id)
             onDismiss?()
+            let onDismissed = onDismissed
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(400))
+                try? await Task.sleep(for: Self.dismissalSettle)
+                // Reported even if the sheet was shown again meanwhile: the host decides whether
+                // its waiting work still applies.
+                onDismissed?()
+                try? await Task.sleep(for: Self.contentUnmount - Self.dismissalSettle)
                 if !hasPresented { isContentMounted = false }
             }
         }

@@ -155,6 +155,11 @@ nonisolated enum ScrollAwareHeaderMath {
 }
 
 /// Keeps the edge swipe back working on a pushed page that hides the system navigation bar.
+///
+/// Hiding the bar disables the stack's `interactivePopGestureRecognizer`; this turns it back on
+/// with a delegate that allows the swipe only when there is a page to go back to and no
+/// transition is running. A swipe on a stack's root, or during a push, starts a pop UIKit cannot
+/// finish and the stack stops taking touches.
 struct InteractivePopEnabler: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> EnablerController { EnablerController() }
     func updateUIViewController(_ controller: EnablerController, context: Context) {}
@@ -165,17 +170,45 @@ struct InteractivePopEnabler: UIViewControllerRepresentable {
             guard let navigation = navigationController,
                   let gesture = navigation.interactivePopGestureRecognizer else { return }
             gesture.isEnabled = true
-            gesture.delegate = InteractivePopDelegate.shared
-            InteractivePopDelegate.shared.navigationController = navigation
+            InteractivePopDelegate.shared.adopt(navigation)
+            if gesture.delegate !== InteractivePopDelegate.shared {
+                gesture.delegate = InteractivePopDelegate.shared
+            }
         }
     }
 }
 
+extension View {
+    /// The edge swipe back for a pushed page that hides the navigation bar on its own, without
+    /// `AppScreen` (which applies it to every pushed page). Applying it twice is harmless.
+    func appInteractivePop() -> some View {
+        background(InteractivePopEnabler())
+    }
+}
+
+/// One delegate for every stack's back swipe (an app may show several stacks, one per tab). It
+/// decides for the stack whose gesture asks, never for the last one that adopted it.
 private final class InteractivePopDelegate: NSObject, UIGestureRecognizerDelegate {
     @MainActor static let shared = InteractivePopDelegate()
-    weak var navigationController: UINavigationController?
+    @MainActor private let navigations = NSHashTable<UINavigationController>.weakObjects()
+
+    @MainActor func adopt(_ navigation: UINavigationController) {
+        if !navigations.contains(navigation) { navigations.add(navigation) }
+    }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        MainActor.assumeIsolated { (navigationController?.viewControllers.count ?? 0) > 1 }
+        MainActor.assumeIsolated {
+            guard let navigation = navigation(for: gestureRecognizer) else { return false }
+            return navigation.viewControllers.count > 1 && navigation.transitionCoordinator == nil
+        }
+    }
+
+    @MainActor private func navigation(for gestureRecognizer: UIGestureRecognizer) -> UINavigationController? {
+        guard let view = gestureRecognizer.view else { return nil }
+        // The back gesture sits on the navigation controller's own view.
+        if let navigation = navigations.allObjects.first(where: { $0.interactivePopGestureRecognizer === gestureRecognizer }) {
+            return navigation
+        }
+        return navigations.allObjects.first { $0.view === view }
     }
 }
