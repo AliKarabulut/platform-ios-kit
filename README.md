@@ -78,8 +78,8 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
   the splash in the system appearance the launch screen used.
 - Size a layout from `AppWindow.size`, never `UIScreen.main.bounds` (an iPad window can be resized
   or split).
-- Downloaded files (narration audio, remote images) live in `DiskCache.shared`; a "clear cache"
-  action calls `DiskCache.shared.clear()` and `RemoteImageLoader.shared.clearMemory()`.
+- Images and audio load only through the kit's media cache (see "Media cache" below); an app
+  never uses `AsyncImage`, its own `URLSession` image fetch or `AVPlayer(url:)` for them.
 - `appBottomSheet` hangs its panel on a layer of its own over the modified view, so a page may
   carry its own sheets; the layer takes touches only while the sheet is up. `onDismiss` runs as
   the sheet starts to hide, `onDismissed` once it has finished: push the next page from there, never
@@ -95,6 +95,23 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
   with its own copy and benefits.
   The app sets `PaywallPresenter.shared.isPlus` and `onSkippedForPlus`: an app-opened paywall never
   shows for a Plus reader, and `.onboarding` never opens one.
+
+## Media cache: the one way an app loads images and audio
+
+Everything is product-free and shared by every app; an app only decides which URLs to prefetch
+and when.
+
+| Piece | File | What it does |
+| --- | --- | --- |
+| `DiskCache` | `Core/Storage/DiskCache.swift` | One on-device folder (`Caches/DiskCache`) for downloaded files, a folder per kind (`audio`, `images`), files named by the SHA-256 of their URL, one budget: 300 MB, 30 days since last use, then least recently used; prunes every 16 MB written. |
+| `RemoteImage(url:contentMode:)` | `DesignSystem/Components/Images/RemoteImage.swift` | Every remote picture. Measures its frame and asks for a bitmap of that size (a 1024² artwork in a 58 pt row decodes at 192 px); one placeholder colour + shimmer (none under Reduce Motion), 0.15 s fade-in; a larger bitmap already in memory shows at once (no flash on scrolling back); retries on reappearance and when the network returns. `.fill` (default) covers and clips, `.fit` shows the whole image (zoom). `CoverImage` draws through it. |
+| `RemoteImageLoader` | `.../Images/RemoteImageLoader.swift` | Bytes from `DiskCache` (else downloaded with retries and stored); ImageIO thumbnail decode off the main actor at the bucketed frame size (`RemoteImageRequest`: 64 … 2048 px, larger = original); decoded bitmaps in an `NSCache` capped at 160 MB; one download per URL and one decode per (URL, size) however many views ask. URLCache is off for these requests (`DiskCache` is the persistent copy). |
+| `ImagePrefetcher` | `.../Images/ImagePrefetcher.swift` | `prefetch(urls:targetSize:)` decodes upcoming images at the frame they will be drawn in (the next rows of a list — `upcoming(_:after:ahead:url:)` for a row's `onAppear` —, the next card, a game's picture); `prefetchData(urls:)` only downloads. Four at a time, utility priority, cached URLs cost nothing. |
+| `NarrationAudioCache` | `Core/Audio/NarrationAudioCache.swift` | The audio resolver (`NarrationAudioResolving`): `resolve` downloads a clip into `DiskCache` and answers the local file; `playableURL` answers the local file when cached (else the remote URL to stream); `prefetch` downloads in the background. |
+| `NarrationClipMemo` | `Core/Audio/NarrationClipMemo.swift` | Remembers which clip `/narration/synthesize` answered for a text, per signed-in user and voice; a repeat — also offline — plays the cached file with no request. Answers only while the audio file is on disk. Pass `memo` and `memoContext` in `SelectionNarrationDependencies`. |
+| `AudioPrefetcher` | `Core/Audio/AudioPrefetcher.swift` | `prefetch(urls:)` (known audio URLs, e.g. a read-aloud's full audio) and `prefetchRemembered(texts:language:context:)` (the next cards' words this user already heard). Never asks for a new clip: that would charge the allowance for a text nobody tapped. |
+| Playback | `Core/Audio/NarrationOutput.swift` | One output per app: a clip plays from its local file (`AVAudioPlayer`), a full-audio range streams through one reused `AVPlayer` (`playStream(fromMS:toMS:)`), the device voice is the fallback. |
+| `MediaCache` | `Core/Storage/MediaCache.swift` | `sizeBytes()` and `clear()` of all of the above; a "clear cache" row calls it; `DevelopmentReset` runs it. |
 
 ## Layout
 

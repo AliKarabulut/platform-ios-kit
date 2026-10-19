@@ -100,6 +100,11 @@ actor DiskCache {
         return try finishInsert(destination, bytes: fileSize(destination))
     }
 
+    /// Drops one file (a damaged download), so the next read downloads it again.
+    func remove(_ remoteURL: URL, kind: Kind) {
+        try? fileManager.removeItem(at: location(for: remoteURL, kind: kind))
+    }
+
     func sizeBytes() throws -> Int64 {
         try entries().reduce(0) { $0 + $1.size }
     }

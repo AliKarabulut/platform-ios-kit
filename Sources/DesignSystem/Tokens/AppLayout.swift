@@ -42,4 +42,13 @@ enum AppWindow {
             .first?
             .bounds.size
     }
+
+    /// The display scale of the app's key window (2 when there is none yet).
+    static var scale: CGFloat {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .compactMap(\.keyWindow)
+            .first?
+            .traitCollection.displayScale ?? 2
+    }
 }

@@ -80,3 +80,11 @@ Also fixed while syncing: the onboarding draft and the support upload named a pr
   lifted from QuizRead's `AppEnvironment` / `AppStore.resetInstallForDevelopment()` / Profile
   developer row. QuizRead keeps its own copy until it moves onto the kit; it can then adopt both,
   passing its App Group widget key as a `hostClears` step.
+- 2026-10-19 — The media cache grew past QuizRead's copy: `RemoteImage` downsamples to its frame
+  (`RemoteImageLoader` + `RemoteImageRequest`, ImageIO thumbnails, byte-capped memory cache),
+  `ImagePrefetcher`, `NarrationClipMemo` (a repeat play skips `/narration/synthesize`, works
+  offline), `AudioPrefetcher` and `MediaCache` (one size and clear; `DevelopmentReset` uses it).
+  QuizRead keeps its own `DiskCache` / `RemoteImage` / `NarrationAudioCache` until it migrates;
+  then it drops them for the kit's, keeps its store-demo image recording as a host hook, wires
+  `memo` / `memoContext` into its `SelectionNarrationDependencies`, prefetches the next book pages'
+  and Discover rails' covers with `ImagePrefetcher`, and its Settings cache row calls `MediaCache`.

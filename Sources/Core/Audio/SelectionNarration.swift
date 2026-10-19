@@ -8,6 +8,12 @@ struct SelectionNarrationDependencies {
     var onQuotas: @MainActor (NarrationClip.Quotas) -> Void = { _ in }
     var onQuotaExceeded: @MainActor () -> Void = {}
     var activity: ActivityReporter = .disabled
+    /// Remembers each answered clip, so a repeat (also offline) plays the cached file without a
+    /// request; nil asks every time.
+    var memo: NarrationClipMemo?
+    /// The listener and voice the memo is scoped to, read when a play starts; nil (signed out,
+    /// preferences not loaded) skips the memo.
+    var memoContext: @MainActor () -> NarrationClipMemo.Context? = { nil }
 }
 
 nonisolated enum SelectionNarrationSource: String, Sendable {
@@ -53,8 +59,21 @@ final class SelectionNarration: ObservableObject {
         let generation = generation
         playingKey = key
         loadingKey = key
+        let memo = dependencies.memo
+        let memoContext = memo == nil ? nil : dependencies.memoContext()
         let speaker = SelectionSpeaker(
-            synthesize: { try await dependencies.synthesize($0, $1, readingID, page) },
+            synthesize: { text, language in
+                guard let memo, let memoContext else {
+                    return try await dependencies.synthesize(text, language, readingID, page)
+                }
+                let memoKey = NarrationClipMemo.Key(
+                    context: memoContext, language: language, text: text, readingID: readingID, page: page
+                )
+                if let remembered = await memo.clip(for: memoKey) { return remembered }
+                let clip = try await dependencies.synthesize(text, language, readingID, page)
+                await memo.remember(clip, for: memoKey)
+                return clip
+            },
             resolveAudio: dependencies.resolveAudio,
             playFile: { await dependencies.output.playFile(owner: $0, fileURL: $1) },
             playableURL: dependencies.playableURL,

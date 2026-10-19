@@ -1,30 +1,55 @@
 import SwiftUI
 import UIKit
 
+/// The one way an app shows a remote image. It measures the space it is given and asks
+/// `RemoteImageLoader` for a bitmap of that size, so a 1024² artwork in a 58 pt row is decoded at
+/// row size, not at full resolution; the bytes come from the shared `DiskCache` (offline after the
+/// first view) and decoded bitmaps stay in memory, so scrolling back shows the image at once.
+///
+/// While nothing is decoded the frame shows the one placeholder colour (`AppColor.fillSecondary`)
+/// with a shimmer (none under Reduce Motion); the image fades in. `.fill` (default) covers and
+/// clips the frame; `.fit` shows the whole image (zoom), the placeholder only while loading.
 struct RemoteImage: View {
     let url: URL?
+    var contentMode: ContentMode
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack {
-            AppColor.fillSecondary
-            if let url {
-                asyncImage(url)
-            }
-        }
+    init(url: URL?, contentMode: ContentMode = .fill) {
+        self.url = url
+        self.contentMode = contentMode
     }
 
-    private func asyncImage(_ url: URL) -> some View {
-        RemoteImageContent(url: url, reduceMotion: reduceMotion)
-            .id(url)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        GeometryReader { proxy in
+            Group {
+                if let url {
+                    RemoteImageContent(
+                        url: url,
+                        request: RemoteImageRequest(
+                            pointSize: proxy.size,
+                            scale: displayScale,
+                            contentMode: contentMode
+                        ),
+                        reduceMotion: reduceMotion
+                    )
+                    .id(url)
+                } else {
+                    AppColor.fillSecondary
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
     }
 }
 
 /// Retries a failed image when the connection comes back and every time the view reappears, so a
-/// cover that failed once (or was cancelled mid-scroll) never stays empty.
+/// cover that failed once (or was cancelled mid-scroll) never stays empty. A larger frame later
+/// (rotation, zoom) loads a larger bitmap without blanking the one shown.
 private struct RemoteImageContent: View {
     let url: URL
+    let request: RemoteImageRequest
     let reduceMotion: Bool
 
     @ObservedObject private var network = NetworkMonitor.shared
@@ -32,39 +57,55 @@ private struct RemoteImageContent: View {
     @State private var failed = false
     @State private var attempt = 0
 
-    init(url: URL, reduceMotion: Bool) {
+    init(url: URL, request: RemoteImageRequest, reduceMotion: Bool) {
         self.url = url
+        self.request = request
         self.reduceMotion = reduceMotion
-        _image = State(initialValue: RemoteImageLoader.shared.cached(url))
+        _image = State(initialValue: RemoteImageLoader.shared.bestCached(url))
     }
 
     var body: some View {
         ZStack {
+            if request.contentMode == .fill || image == nil {
+                AppColor.fillSecondary
+            }
             if let image {
                 Image(uiImage: image)
                     .resizable()
-                    .scaledToFill()
+                    .aspectRatio(contentMode: request.contentMode)
                     .transition(.opacity)
             } else if !failed, !reduceMotion {
                 RemoteImageShimmer()
             }
         }
-        .task(id: attempt) { await load() }
+        .clipped()
+        .task(id: LoadKey(bucket: request.bucket, attempt: attempt)) { await load() }
         .onChange(of: network.isOffline) { offline in
             if !offline, failed { attempt += 1 }
         }
     }
 
+    private struct LoadKey: Equatable {
+        let bucket: Int
+        let attempt: Int
+    }
+
     private func load() async {
-        guard image == nil else { return }
+        // Not laid out yet: wait for a real frame rather than decoding at full size.
+        guard request.bucket != RemoteImageRequest.unmeasured else { return }
+        if let image, RemoteImageLoader.shared.covers(image, url: url, request: request) { return }
         failed = false
         do {
-            let loaded = try await RemoteImageLoader.shared.image(for: url)
+            let loaded = try await RemoteImageLoader.shared.image(for: url, request: request)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.15)) { image = loaded }
+            if image == nil {
+                withAnimation(.easeOut(duration: 0.15)) { image = loaded }
+            } else {
+                image = loaded
+            }
         } catch {
             guard !Task.isCancelled else { return }
-            failed = true
+            if image == nil { failed = true }
         }
     }
 }
@@ -92,109 +133,5 @@ private struct RemoteImageShimmer: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-}
-
-/// Loads remote images for `RemoteImage`: decoded images stay in memory, the downloaded bytes stay
-/// in the shared `DiskCache` across launches (image URLs carry a content hash, so a file never goes
-/// stale), one request serves every view asking for the same URL, and a transient failure is
-/// retried with backoff instead of leaving the view empty for good.
-@MainActor
-final class RemoteImageLoader {
-    static let shared = RemoteImageLoader()
-
-    private static let retryDelays: [Duration] = [.milliseconds(500), .seconds(2), .seconds(5)]
-
-    private let memory = NSCache<NSURL, UIImage>()
-    private var inFlight: [URL: Task<UIImage, Error>] = [:]
-    private let session: URLSession
-
-    private init() {
-        memory.countLimit = 300
-        let configuration = URLSessionConfiguration.default
-        // DiskCache is the persistent cache; URLCache never kept these on disk
-        configuration.urlCache = nil
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = 20
-        configuration.waitsForConnectivity = false
-        session = URLSession(configuration: configuration)
-    }
-
-    func cached(_ url: URL) -> UIImage? {
-        memory.object(forKey: url as NSURL)
-    }
-
-    /// Drops the decoded images, for when the disk cache is cleared.
-    func clearMemory() {
-        memory.removeAllObjects()
-    }
-
-    /// An error means every attempt failed. The request is shared, so a view that leaves the screen
-    /// does not cancel it: the image still lands in the cache for the next appearance.
-    func image(for url: URL) async throws -> UIImage {
-        if let cached = cached(url) { return cached }
-        return try await (inFlight[url] ?? start(url)).value
-    }
-
-    private func start(_ url: URL) -> Task<UIImage, Error> {
-        let session = session
-        let task = Task<UIImage, Error> { [weak self] in
-            defer { self?.inFlight[url] = nil }
-            // detached so the decode stays off the main actor
-            if let image = await Task.detached(priority: .userInitiated, operation: { await Self.readDisk(url) }).value {
-                self?.memory.setObject(image, forKey: url as NSURL)
-                return image
-            }
-            var attempt = 0
-            while true {
-                do {
-                    let image = try await Self.fetch(url, session: session)
-                    self?.memory.setObject(image, forKey: url as NSURL)
-                    return image
-                } catch {
-                    guard Self.isTransient(error), attempt < Self.retryDelays.count else { throw error }
-                    try await Task.sleep(for: Self.retryDelays[attempt])
-                    attempt += 1
-                }
-            }
-        }
-        inFlight[url] = task
-        return task
-    }
-
-    private nonisolated static func fetch(_ url: URL, session: URLSession) async throws -> UIImage {
-        let (data, response) = try await session.data(from: url)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw LoadError.status(http.statusCode)
-        }
-        guard let image = UIImage(data: data) else { throw LoadError.undecodable }
-        Task.detached(priority: .utility) { _ = try? await DiskCache.shared.insert(data, for: url, kind: .images) }
-        return await image.byPreparingForDisplay() ?? image
-    }
-
-    private nonisolated static func readDisk(_ url: URL) async -> UIImage? {
-        guard let data = await DiskCache.shared.data(for: url, kind: .images), let image = UIImage(data: data) else {
-            return nil
-        }
-        return await image.byPreparingForDisplay() ?? image
-    }
-
-    private nonisolated static func isTransient(_ error: Error) -> Bool {
-        switch error {
-        case LoadError.status(let code):
-            return code == 408 || code == 429 || code >= 500
-        case LoadError.undecodable:
-            // a truncated body decodes to nothing; another attempt usually gets the whole image
-            return true
-        case let error as URLError:
-            return ![.badURL, .unsupportedURL, .fileDoesNotExist, .noPermissionsToReadFile].contains(error.code)
-        default:
-            return false
-        }
-    }
-
-    private enum LoadError: Error {
-        case status(Int)
-        case undecodable
     }
 }
