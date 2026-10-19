@@ -57,6 +57,15 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
   path and aliases the app module as `AppHost` (`OTHER_SWIFT_FLAGS: -module-alias AppHost=<App>`),
   so a kit test writes `@testable import AppHost`.
 - Debug-only capture hooks go through `Core/Diagnostics/DemoCapture.swift`, inert here.
+- Every app ends its Profile page with the Debug-only **Developer → Reset install** row
+  (`DesignSystem/Components/Settings/DevelopmentResetSection.swift`) over
+  `Core/Diagnostics/DevelopmentReset.swift`: the guest is deleted on the server (a registered
+  account signed out), then the session, install id, query cache, `DiskCache`, the kit's files and
+  the app's UserDefaults domain are wiped; app-only stores (an App Group key) are `hostClears`. The
+  app builds it in its composition root under `#if DEBUG`, keeps it `nil` otherwise, and restarts
+  its root as a fresh guest afterwards. Both files are `#if DEBUG`, so a Release binary has
+  neither; the row's copy is fixed English developer text (the one exception to caller-supplied
+  strings).
 - The app sets `.environment(\.locale, Locale(identifier: <interface language>))` at its root,
   beside the layout direction: system-formatted dates, `AppDateField` and the overlay window's
   toasts and dialogs follow it, never the device's language.

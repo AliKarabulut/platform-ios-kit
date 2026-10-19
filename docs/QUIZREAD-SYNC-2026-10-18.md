@@ -73,3 +73,10 @@ Not taken on purpose:
 
 Also fixed while syncing: the onboarding draft and the support upload named a product in the kit
 (`90b6140`); the kit gained `AppWindow.size` and a type-check stand-in for `SessionReplay`.
+
+## Kit → QuizRead, open
+
+- 2026-10-19 — `DevelopmentReset` + `DevelopmentResetSection` (Debug-only "Reset install") were
+  lifted from QuizRead's `AppEnvironment` / `AppStore.resetInstallForDevelopment()` / Profile
+  developer row. QuizRead keeps its own copy until it moves onto the kit; it can then adopt both,
+  passing its App Group widget key as a `hostClears` step.
