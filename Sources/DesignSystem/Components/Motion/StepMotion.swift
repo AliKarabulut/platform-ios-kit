@@ -116,22 +116,38 @@ private struct IdleFloatModifier: ViewModifier {
     let period: Double
     let phase: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Decided when the view appears, never while its body is built (a body can be evaluated
-    /// inside a UIKit pass that has animations switched off for the moment). The timeline stays in
-    /// the tree either way, paused, so switching it on never replaces the content.
-    @State private var active = false
+    /// When the motion started, set when the view appears (never while its body is built: a body
+    /// can be evaluated inside a UIKit pass that has animations switched off for the moment). The
+    /// timeline stays in the tree either way, paused, so starting it never replaces the content.
+    @State private var start: Date?
 
     func body(content: Content) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !active)) { context in
-            let angle = (context.date.timeIntervalSinceReferenceDate / period + phase) * .pi * 2
-            let on: CGFloat = active ? 1 : 0
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: start == nil)) { context in
+            let pose = Self.pose(elapsed: start.map { context.date.timeIntervalSince($0) }, period: period, phase: phase)
             content
-                .scaleEffect(1 + on * scale * CGFloat(sin(angle * 2)))
-                .rotationEffect(.degrees(Double(on) * rotation * cos(angle)))
-                .offset(y: on * amplitude * CGFloat(sin(angle)))
+                .scaleEffect(1 + scale * pose.breath)
+                .rotationEffect(.degrees(rotation * pose.sway))
+                .offset(y: amplitude * pose.bob)
         }
-        .onAppear { active = StepMotion.isDecorativeMotionAllowed(reduceMotion: reduceMotion) }
-        .onChange(of: reduceMotion) { reduce in active = StepMotion.isDecorativeMotionAllowed(reduceMotion: reduce) }
+        .onAppear { if start == nil, allowed(reduceMotion) { start = Date() } }
+        .onChange(of: reduceMotion) { reduce in start = allowed(reduce) ? (start ?? Date()) : nil }
+    }
+
+    private func allowed(_ reduce: Bool) -> Bool { StepMotion.isDecorativeMotionAllowed(reduceMotion: reduce) }
+
+    /// The bob, sway and breath (−1…1) `elapsed` seconds after the start. Every term is a sine of
+    /// the same phase, so one period ends exactly where it began and the loop never jumps; a 1.2 s
+    /// ease-in from rest means the start never jumps either. Nil `elapsed` is the resting pose.
+    nonisolated static func pose(elapsed: TimeInterval?, period: Double, phase: Double) -> (bob: CGFloat, sway: CGFloat, breath: CGFloat) {
+        guard let elapsed, period > 0 else { return (0, 0, 0) }
+        let ramp = min(1, max(0, elapsed / 1.2))
+        let envelope = CGFloat(ramp * ramp * (3 - 2 * ramp))
+        let angle = (elapsed / period + phase) * .pi * 2
+        return (
+            envelope * CGFloat(sin(angle)),
+            envelope * CGFloat(sin(angle + .pi / 2)),
+            envelope * CGFloat(sin(angle * 2))
+        )
     }
 }
 
