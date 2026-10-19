@@ -42,7 +42,7 @@ nonisolated final class DevicePushClient: DevicePushClientProtocol, Sendable {
             platform: "ios",
             appVersion: appVersion,
             locale: DeviceLocale.normalized(DeviceLanguage.identifier),
-            timezone: TimeZone.autoupdatingCurrent.identifier,
+            timezone: DeviceTimezone.current,
             apnsEnvironment: apnsEnvironment
         )
         let dto: RegistrationDTO = try await apiClient.send(try APIRequest(

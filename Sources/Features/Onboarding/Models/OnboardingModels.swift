@@ -221,11 +221,11 @@ nonisolated struct OnboardingSubmissionContext: Equatable, Sendable {
     init(
         appLocale: String,
         deviceLocale: String = DeviceLanguage.identifier.replacingOccurrences(of: "_", with: "-"),
-        timezone: String? = TimeZone.current.identifier
+        timezone: String? = DeviceTimezone.current
     ) {
         self.appLocale = Locale(identifier: appLocale).language.languageCode?.identifier.lowercased() ?? "en"
         self.deviceLocale = deviceLocale
-        self.timezone = timezone
+        self.timezone = DeviceTimezone.canonicalIdentifier(timezone)
     }
 }
 

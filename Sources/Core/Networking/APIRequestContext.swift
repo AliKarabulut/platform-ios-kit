@@ -30,7 +30,7 @@ nonisolated struct APIRequestContext: Equatable, Sendable {
         self.appID = appID
         self.appVersion = appVersion
         self.locale = locale
-        self.timezone = timezone
+        self.timezone = DeviceTimezone.canonicalIdentifier(timezone)
         self.deviceID = deviceID
     }
 

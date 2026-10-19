@@ -76,7 +76,7 @@ nonisolated struct DeviceMetadata: Sendable {
                 osVersion: device.systemVersion,
                 appVersion: appVersion,
                 locale: DeviceLocale.normalized(DeviceLanguage.identifier),
-                timezone: TimeZone.autoupdatingCurrent.identifier,
+                timezone: DeviceTimezone.current,
                 brand: "Apple",
                 buildNumber: buildNumber,
                 isPhysicalDevice: isPhysicalDevice,
