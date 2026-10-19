@@ -52,6 +52,18 @@ final class FeatureClientTests: XCTestCase {
 
     // MARK: Live audience
 
+    func testAnAccountNameIsLimitedToTheServersFortyCodePoints() {
+        XCTAssertEqual(AccountName.maxLength, 40)
+        XCTAssertEqual(AccountName.limited("guest123456"), "guest123456")
+        let forty = String(repeating: "a", count: 40)
+        XCTAssertEqual(AccountName.limited(forty + "bc"), forty)
+        XCTAssertEqual(AccountName.limited(String(repeating: "ğ", count: 45)).count, 40)
+        // A flag is two code points: it is kept whole or not at all.
+        let flagged = AccountName.limited(String(repeating: "a", count: 39) + "🇹🇷")
+        XCTAssertEqual(flagged, String(repeating: "a", count: 39))
+        XCTAssertEqual(AccountName.limited(String(repeating: "a", count: 38) + "🇹🇷x"), String(repeating: "a", count: 38) + "🇹🇷")
+    }
+
     func testTheLiveAudienceAsksForItsAreaAndKeepsAMissingNumberMissing() async throws {
         KitHTTPStub.reset { request in
             switch request.query["area"] {

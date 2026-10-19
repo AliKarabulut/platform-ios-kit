@@ -82,6 +82,23 @@ nonisolated struct AccountName: Equatable, Sendable {
 
     /// What the session stores as the user's name (`PersistedAuthUser.name`).
     var sessionName: String { fullName ?? username ?? "" }
+
+    /// The longest name the server stores: 40 characters, counted as Unicode code points the way
+    /// its JSON Schema `maxLength` counts them (a flag or a family emoji is several).
+    static let maxLength = 40
+
+    /// `text` cut to whole characters that fit `maxLength` code points, so a name field never
+    /// holds one the server would refuse for its length (nor splits a character in two).
+    static func limited(_ text: String) -> String {
+        var scalars = 0
+        var kept = ""
+        for character in text {
+            scalars += character.unicodeScalars.count
+            guard scalars <= maxLength else { break }
+            kept.append(character)
+        }
+        return kept
+    }
 }
 
 nonisolated final class AccountNameClient: AccountNameClientProtocol, Sendable {
