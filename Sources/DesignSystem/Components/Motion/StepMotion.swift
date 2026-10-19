@@ -9,19 +9,13 @@ import UIKit
 /// at all while UIKit animations are off (an in-process snapshot render), so a picture of a step is
 /// always its settled state.
 enum StepMotion {
-    /// A step change: forward or back. Slightly under-damped, so the new step settles with life.
-    static let change = Animation.spring(response: 0.46, dampingFraction: 0.84)
+    /// A step change, forward or back: a short ease, the old step fading out as the new one fades in.
+    static let change = Animation.easeInOut(duration: 0.22)
 
-    /// `direction` is +1 for a step forward and −1 for a step back: the new step slides in from that
-    /// side (44 pt) while the old one fades and sinks back (95 %). The removal names no side on
-    /// purpose: SwiftUI removes a view with the transition it had in its last frame, which still
-    /// carries the previous direction, so a sided removal would leave the wrong way after a turn.
+    /// A plain cross-fade, in either direction: no slide, no scale (owner, 2026-10-19). `direction`
+    /// is kept for callers and ignored.
     static func transition(direction: CGFloat, reduceMotion: Bool) -> AnyTransition {
-        if reduceMotion { return .opacity }
-        return .asymmetric(
-            insertion: .opacity.combined(with: .offset(x: 44 * direction)),
-            removal: .opacity.combined(with: .scale(scale: 0.95, anchor: .top))
-        )
+        .opacity
     }
 
     /// Runs a step change with `change`, or without animation under Reduce Motion.
@@ -39,9 +33,9 @@ enum StepMotion {
     }
 }
 
-/// Fades an item up into place when it first appears; each index starts `delayStep` after the
-/// previous one (capped at the ninth), so a list of choices comes in as a short cascade. `scale`
-/// below 1 makes the item pop as it rises.
+/// Fades an item in when it first appears; each index starts `delayStep` after the previous one
+/// (capped at the ninth), so a list of choices comes in as a short cascade of fades. A `distance`
+/// makes it rise as it fades and a `scale` below 1 makes it pop (a hero entrance only).
 private struct StaggeredEntranceModifier: ViewModifier {
     let index: Int
     let delayStep: Double
@@ -61,10 +55,11 @@ private struct StaggeredEntranceModifier: ViewModifier {
                     isVisible = true
                     return
                 }
-                withAnimation(
-                    .spring(response: 0.42, dampingFraction: scale < 1 ? 0.7 : 0.9)
-                        .delay(Double(min(index, 8)) * delayStep)
-                ) {
+                let moves = distance != 0 || scale != 1
+                let curve: Animation = moves
+                    ? .spring(response: 0.42, dampingFraction: scale < 1 ? 0.7 : 0.9)
+                    : .easeOut(duration: 0.22)
+                withAnimation(curve.delay(Double(min(index, 8)) * delayStep)) {
                     isVisible = true
                 }
             }
@@ -72,12 +67,12 @@ private struct StaggeredEntranceModifier: ViewModifier {
 }
 
 extension View {
-    /// The item's place in its list's entrance cascade (0 first). A hero screen uses a longer
-    /// `delayStep`, a larger `distance` and a `scale` below 1 for a choreographed entrance.
+    /// The item's place in its list's entrance cascade (0 first): a fade by default. A hero screen
+    /// may pass a longer `delayStep`, a `distance` and a `scale` below 1 for a choreographed entrance.
     func staggeredEntrance(
         index: Int,
         delayStep: Double = 0.03,
-        distance: CGFloat = 12,
+        distance: CGFloat = 0,
         scale: CGFloat = 1
     ) -> some View {
         modifier(StaggeredEntranceModifier(index: index, delayStep: delayStep, distance: distance, scale: scale))
@@ -85,7 +80,7 @@ extension View {
 }
 
 /// A multi-step flow's page area: the current step, keyed by `step`, overlapping the step it
-/// replaces while the two cross. Without the shared stage the leaving and arriving steps would be
+/// replaces while the two cross-fade. Without the shared stage the leaving and arriving steps would be
 /// laid out one under the other in the page's column, so the old step jumps down instead of sliding.
 struct StepStage<StepID: Hashable, Content: View>: View {
     let step: StepID

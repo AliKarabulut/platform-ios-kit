@@ -11,7 +11,7 @@ struct StepTrackItem: Identifiable, Equatable {
 
 /// A row of step nodes joined by a track, for a flow whose steps each collect one answer: the
 /// steps behind are filled with a check and show their answer, the current one is outlined and
-/// springs in, the ones ahead are muted. The joining segments fill as the reader moves on.
+/// fades in, the ones ahead are muted. The joining segments fill as the reader moves on.
 ///
 /// Every visible and spoken string comes from the caller: `progressLabel` ("Step 2 of 4") labels
 /// the track, and each node speaks its name with its state ("Completed, B1"). Without
@@ -125,8 +125,7 @@ private struct StepTrackNode: View {
                         .accessibilityHidden(true)
                 }
             }
-            .scaleEffect(state == .current && !hasEntered ? 0.78 : 1)
-            .rotationEffect(.degrees(state == .current && !hasEntered ? -8 : 0))
+            // The step becoming current fades up; no scale or turn (owner, 2026-10-19).
             .opacity(state == .current && !hasEntered ? 0.55 : 1)
 
             if showsTitle {
@@ -189,7 +188,7 @@ private struct StepTrackNode: View {
             return
         }
         hasEntered = false
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.66)) {
+        withAnimation(.easeOut(duration: 0.22)) {
             hasEntered = true
         }
     }
