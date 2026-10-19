@@ -50,9 +50,9 @@ private struct StaggeredEntranceModifier: ViewModifier {
             .opacity(isVisible ? 1 : 0)
             .scaleEffect(reduceMotion || isVisible ? 1 : scale)
             .offset(y: reduceMotion || isVisible ? 0 : distance)
-            .onAppear(perform: enter)
-            // Laid out under the launch splash: the entrance waits until it starts to leave.
-            .onChange(of: splashCovers) { covers in if !covers { enter() } }
+            // Runs on appear and again whenever the splash signal changes: laid out under the
+            // launch splash, the entrance waits until it starts to leave.
+            .task(id: splashCovers) { enter() }
     }
 
     private func enter() {
