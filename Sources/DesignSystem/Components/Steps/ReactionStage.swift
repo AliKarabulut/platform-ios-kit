@@ -9,8 +9,8 @@ struct MascotLenses: Equatable {
 
 /// A small stage above a flow's primary action: the product's mascot breathing (and, with
 /// `lenses`, a glint crossing its glasses every few seconds) beside a badge that names the current
-/// step's answer. Whenever `reactionKey` changes (a new step, a new answer) the mascot dips and
-/// springs back and two sparkles flash, so each choice gets a visible reply.
+/// step's answer. Whenever `reactionKey` changes (a new step, a new answer) the mascot squashes and
+/// hops back up past its rest and two sparkles flash, so each choice gets a visible reply.
 ///
 /// Decorative only: hidden from VoiceOver, and not drawn at accessibility text sizes (the room is
 /// the step's). Under Reduce Motion the artwork stands still and nothing reacts.
@@ -47,9 +47,9 @@ struct ReactionStage<Artwork: View>: View {
                     }
                 }
                 .frame(width: mascotSize, height: mascotSize)
-                .scaleEffect(isResponding ? 1 : 0.94)
-                .rotationEffect(.degrees(isResponding ? 0 : -3))
-                .offset(y: isResponding ? 0 : 5)
+                .scaleEffect(x: isResponding ? 1 : 1.08, y: isResponding ? 1 : 0.84, anchor: .bottom)
+                .rotationEffect(.degrees(isResponding ? 0 : -7), anchor: .bottom)
+                .offset(y: isResponding ? 0 : 6)
 
                 if !reduceMotion {
                     sparkles
@@ -121,11 +121,13 @@ struct ReactionStage<Artwork: View>: View {
         responseTask = Task { @MainActor in
             await Task.yield()
             guard !Task.isCancelled else { return }
-            withAnimation(.spring(response: 0.36, dampingFraction: 1)) {
+            // An under-damped spring: the mascot squashes, then springs up past its rest and settles,
+            // so every answer gets a visible little hop.
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.5)) {
                 isResponding = true
                 showsSparkles = true
             }
-            try? await Task.sleep(for: .milliseconds(520))
+            try? await Task.sleep(for: .milliseconds(620))
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.22)) {
                 showsSparkles = false

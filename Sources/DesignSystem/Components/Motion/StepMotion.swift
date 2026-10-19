@@ -9,16 +9,18 @@ import UIKit
 /// at all while UIKit animations are off (an in-process snapshot render), so a picture of a step is
 /// always its settled state.
 enum StepMotion {
-    /// A step change: forward or back.
-    static let change = Animation.spring(response: 0.42, dampingFraction: 0.92)
+    /// A step change: forward or back. Slightly under-damped, so the new step settles with life.
+    static let change = Animation.spring(response: 0.46, dampingFraction: 0.84)
 
-    /// `direction` is +1 for a step forward and −1 for a step back: the new step comes in from that
-    /// side (26 pt) while the old one leaves towards the other (18 pt), both fading.
+    /// `direction` is +1 for a step forward and −1 for a step back: the new step slides in from that
+    /// side (44 pt) while the old one fades and sinks back (95 %). The removal names no side on
+    /// purpose: SwiftUI removes a view with the transition it had in its last frame, which still
+    /// carries the previous direction, so a sided removal would leave the wrong way after a turn.
     static func transition(direction: CGFloat, reduceMotion: Bool) -> AnyTransition {
         if reduceMotion { return .opacity }
         return .asymmetric(
-            insertion: .opacity.combined(with: .offset(x: 26 * direction)),
-            removal: .opacity.combined(with: .offset(x: -18 * direction))
+            insertion: .opacity.combined(with: .offset(x: 44 * direction)),
+            removal: .opacity.combined(with: .scale(scale: 0.95, anchor: .top))
         )
     }
 
@@ -37,17 +39,22 @@ enum StepMotion {
     }
 }
 
-/// Fades an item up into place when it first appears; each index starts 25 ms after the previous
-/// one (capped at the ninth), so a list of choices comes in as a short cascade.
+/// Fades an item up into place when it first appears; each index starts `delayStep` after the
+/// previous one (capped at the ninth), so a list of choices comes in as a short cascade. `scale`
+/// below 1 makes the item pop as it rises.
 private struct StaggeredEntranceModifier: ViewModifier {
     let index: Int
+    let delayStep: Double
+    let distance: CGFloat
+    let scale: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isVisible = false
 
     func body(content: Content) -> some View {
         content
             .opacity(isVisible ? 1 : 0)
-            .offset(y: reduceMotion || isVisible ? 0 : 8)
+            .scaleEffect(reduceMotion || isVisible ? 1 : scale)
+            .offset(y: reduceMotion || isVisible ? 0 : distance)
             .onAppear {
                 guard !isVisible else { return }
                 guard StepMotion.isDecorativeMotionAllowed(reduceMotion: reduceMotion) else {
@@ -55,8 +62,8 @@ private struct StaggeredEntranceModifier: ViewModifier {
                     return
                 }
                 withAnimation(
-                    .spring(response: 0.38, dampingFraction: 1)
-                        .delay(Double(min(index, 8)) * 0.025)
+                    .spring(response: 0.42, dampingFraction: scale < 1 ? 0.7 : 0.9)
+                        .delay(Double(min(index, 8)) * delayStep)
                 ) {
                     isVisible = true
                 }
@@ -65,8 +72,77 @@ private struct StaggeredEntranceModifier: ViewModifier {
 }
 
 extension View {
-    /// The item's place in its list's entrance cascade (0 first).
-    func staggeredEntrance(index: Int) -> some View {
-        modifier(StaggeredEntranceModifier(index: index))
+    /// The item's place in its list's entrance cascade (0 first). A hero screen uses a longer
+    /// `delayStep`, a larger `distance` and a `scale` below 1 for a choreographed entrance.
+    func staggeredEntrance(
+        index: Int,
+        delayStep: Double = 0.03,
+        distance: CGFloat = 12,
+        scale: CGFloat = 1
+    ) -> some View {
+        modifier(StaggeredEntranceModifier(index: index, delayStep: delayStep, distance: distance, scale: scale))
+    }
+}
+
+/// A multi-step flow's page area: the current step, keyed by `step`, overlapping the step it
+/// replaces while the two cross. Without the shared stage the leaving and arriving steps would be
+/// laid out one under the other in the page's column, so the old step jumps down instead of sliding.
+struct StepStage<StepID: Hashable, Content: View>: View {
+    let step: StepID
+    let direction: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .id(step)
+                .transition(StepMotion.transition(direction: direction, reduceMotion: reduceMotion))
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Gentle, endless life for a decorative element (a hero card, a mascot): a vertical bob of
+/// `amplitude` points, a sway of `rotation` degrees and a breath of `scale` over `period` seconds,
+/// started `phase` (0…1) into the cycle so neighbours never move in step. Still under Reduce
+/// Motion and while UIKit animations are off (a snapshot shows the resting pose).
+private struct IdleFloatModifier: ViewModifier {
+    let amplitude: CGFloat
+    let rotation: Double
+    let scale: CGFloat
+    let period: Double
+    let phase: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Decided when the view appears, never while its body is built (a body can be evaluated
+    /// inside a UIKit pass that has animations switched off for the moment). The timeline stays in
+    /// the tree either way, paused, so switching it on never replaces the content.
+    @State private var active = false
+
+    func body(content: Content) -> some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !active)) { context in
+            let angle = (context.date.timeIntervalSinceReferenceDate / period + phase) * .pi * 2
+            let on: CGFloat = active ? 1 : 0
+            content
+                .scaleEffect(1 + on * scale * CGFloat(sin(angle * 2)))
+                .rotationEffect(.degrees(Double(on) * rotation * cos(angle)))
+                .offset(y: on * amplitude * CGFloat(sin(angle)))
+        }
+        .onAppear { active = StepMotion.isDecorativeMotionAllowed(reduceMotion: reduceMotion) }
+        .onChange(of: reduceMotion) { reduce in active = StepMotion.isDecorativeMotionAllowed(reduceMotion: reduce) }
+    }
+}
+
+extension View {
+    func idleFloat(
+        amplitude: CGFloat = 4,
+        rotation: Double = 0,
+        scale: CGFloat = 0,
+        period: Double = 3.6,
+        phase: Double = 0
+    ) -> some View {
+        modifier(IdleFloatModifier(amplitude: amplitude, rotation: rotation, scale: scale, period: period, phase: phase))
     }
 }
