@@ -1,10 +1,10 @@
 import Foundation
 
-/// The platform's live audience (`live-audience`, plan 58): how many people are live in the app, or
-/// in one area of it, as the server smoothed and rounded it — the same number for every reader. A
-/// view shows `online` only when it is not `nil`; below the server's floor, during its warm-up and
-/// for an area the app does not have there is no number, and a view says something else instead
-/// (never "0 online").
+/// The platform's live audience (`live-audience`, plan 58 § 6): how many people are live in the
+/// app, or in one area of it, now — the server's real count (1 is 1, never rounded), the same
+/// number for every reader. A view shows `online` only when it is not `nil`; when nobody is live,
+/// when the server's count is stale and for an area the app does not have there is no number, and
+/// a view says something else instead (never "0 online").
 nonisolated enum LiveAudienceArea: String, Equatable, Sendable {
     /// Every live socket of the app.
     case app
@@ -14,7 +14,7 @@ nonisolated enum LiveAudienceArea: String, Equatable, Sendable {
 
 nonisolated struct LiveAudience: Equatable, Sendable {
     let area: LiveAudienceArea
-    /// Rounded down to the server's step; `nil` when there is no number to show.
+    /// The real count (at least 1); `nil` when there is no number to show.
     let online: Int?
     let asOf: Date?
 
