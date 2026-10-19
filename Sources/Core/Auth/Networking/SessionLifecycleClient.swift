@@ -63,3 +63,65 @@ nonisolated private struct OAuthReauth: Encodable, Sendable {
     let identityToken: String?
     let idToken: String?
 }
+
+
+/// The account's name as the server holds it (`users.full_name`): the one name every surface
+/// shows — the greeting, the panel and every online game seat. There is no separate display or
+/// in-game name; a profile screen reads and writes this one (`GET` / `PATCH /v1/auth/me`).
+nonisolated protocol AccountNameClientProtocol: Sendable {
+    func currentName() async throws -> AccountName
+    /// Sets the name, or clears it with `nil`. The server trims it and collapses inner spaces;
+    /// the answer is what it stored.
+    func setName(_ name: String?) async throws -> AccountName
+}
+
+nonisolated struct AccountName: Equatable, Sendable {
+    /// `full_name`; nil when the account has none.
+    let fullName: String?
+    let username: String?
+
+    /// What the session stores as the user's name (`PersistedAuthUser.name`).
+    var sessionName: String { fullName ?? username ?? "" }
+}
+
+nonisolated final class AccountNameClient: AccountNameClientProtocol, Sendable {
+    private let apiClient: APIClient
+
+    init(apiClient: APIClient) {
+        self.apiClient = apiClient
+    }
+
+    func currentName() async throws -> AccountName {
+        let user: AccountNameResponse = try await apiClient.send(APIRequest(
+            endpoint: APIEndpoint(.get, path: "/auth/me")
+        ))
+        return user.accountName
+    }
+
+    func setName(_ name: String?) async throws -> AccountName {
+        let user: AccountNameResponse = try await apiClient.send(try APIRequest(
+            endpoint: APIEndpoint(.patch, path: "/auth/me"),
+            body: AccountNameBody(fullName: name)
+        ))
+        return user.accountName
+    }
+}
+
+nonisolated private struct AccountNameResponse: Decodable, Sendable {
+    let fullName: String?
+    let username: String?
+
+    var accountName: AccountName { AccountName(fullName: fullName, username: username) }
+}
+
+nonisolated private struct AccountNameBody: Encodable, Sendable {
+    let fullName: String?
+
+    enum CodingKeys: String, CodingKey { case fullName }
+
+    /// `null` clears the name, so the key is always sent.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(fullName, forKey: .fullName)
+    }
+}
