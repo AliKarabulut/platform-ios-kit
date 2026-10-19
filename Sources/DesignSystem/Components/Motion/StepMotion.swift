@@ -42,6 +42,7 @@ private struct StaggeredEntranceModifier: ViewModifier {
     let distance: CGFloat
     let scale: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.launchSplashCovers) private var splashCovers
     @State private var isVisible = false
 
     func body(content: Content) -> some View {
@@ -49,20 +50,25 @@ private struct StaggeredEntranceModifier: ViewModifier {
             .opacity(isVisible ? 1 : 0)
             .scaleEffect(reduceMotion || isVisible ? 1 : scale)
             .offset(y: reduceMotion || isVisible ? 0 : distance)
-            .onAppear {
-                guard !isVisible else { return }
-                guard StepMotion.isDecorativeMotionAllowed(reduceMotion: reduceMotion) else {
-                    isVisible = true
-                    return
-                }
-                let moves = distance != 0 || scale != 1
-                let curve: Animation = moves
-                    ? .spring(response: 0.42, dampingFraction: scale < 1 ? 0.7 : 0.9)
-                    : .easeOut(duration: 0.22)
-                withAnimation(curve.delay(Double(min(index, 8)) * delayStep)) {
-                    isVisible = true
-                }
-            }
+            .onAppear(perform: enter)
+            // Laid out under the launch splash: the entrance waits until it starts to leave.
+            .onChange(of: splashCovers) { covers in if !covers { enter() } }
+    }
+
+    private func enter() {
+        guard !isVisible else { return }
+        guard StepMotion.isDecorativeMotionAllowed(reduceMotion: reduceMotion) else {
+            isVisible = true
+            return
+        }
+        guard !splashCovers else { return }
+        let moves = distance != 0 || scale != 1
+        let curve: Animation = moves
+            ? .spring(response: 0.42, dampingFraction: scale < 1 ? 0.7 : 0.9)
+            : .easeOut(duration: 0.22)
+        withAnimation(curve.delay(Double(min(index, 8)) * delayStep)) {
+            isVisible = true
+        }
     }
 }
 

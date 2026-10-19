@@ -198,6 +198,9 @@ struct LaunchSplashHost<Content: View, Splash: View>: View {
             content
                 .scaleEffect(contentScale)
                 .accessibilityHidden(model.stage.covers)
+                // The first screen is laid out (and its onAppear runs) under the splash; entrances
+                // read this and wait until the splash starts to leave.
+                .environment(\.launchSplashCovers, model.stage.covers)
             if model.stage != .finished {
                 splash(LaunchSplashContext(stage: model.stage, startedAt: startedAt, speed: speed))
                     .environment(\.colorScheme, launchColorScheme ?? appColorScheme)
@@ -257,5 +260,18 @@ struct LaunchSplashHost<Content: View, Splash: View>: View {
         case .light: return .light
         default: return nil
         }
+    }
+}
+
+private struct LaunchSplashCoversKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// True while the launch splash still covers the app (launch frame, intro, holding). A
+    /// one-time entrance must wait for it to turn false, or it plays unseen under the splash.
+    var launchSplashCovers: Bool {
+        get { self[LaunchSplashCoversKey.self] }
+        set { self[LaunchSplashCoversKey.self] = newValue }
     }
 }
