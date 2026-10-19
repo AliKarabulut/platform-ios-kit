@@ -6,6 +6,9 @@ nonisolated enum RealtimeServerEvent: String, CaseIterable, Sendable {
     case dictionaryEntryAdded = "dictionary:entry_added"
     case dictionaryMasteryUpdated = "dictionary:mastery_updated"
     case dailyGoalUpdated = "daily_goal:updated"
+    /// `stats`' daily plan of an app that asks more than one goal metric: `day_date`, `all_met`,
+    /// `streak_days`, `metrics [{ key, value, target, is_met }]`. A one-metric app never gets it.
+    case dailyPlanUpdated = "daily_plan:updated"
     case notificationNew = "notification:new"
     case accountStandingChanged = "account:standing-changed"
     case supportMessageCreated = "support:message_created"
