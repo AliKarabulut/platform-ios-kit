@@ -61,6 +61,7 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
     @State private var headerScroll = HeaderScrollTracker()
     @State private var topButton = ScrollToTopTracker()
     @StateObject private var padKeyboard = PadKeyboardTracker()
+    @Environment(\.appTabBarScrollState) private var tabBarScroll
 
     private var hasHeader: Bool { Header.self != EmptyView.self }
     private var hasFooter: Bool { Footer.self != EmptyView.self }
@@ -153,6 +154,7 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
             content()
                 .scrollContentBackground(.hidden)
                 .modifier(NativeContentTopMargin())
+                .background { scrollObserver() }
         }
     }
 
@@ -202,12 +204,18 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
         topButton.scrolled(to: scrollY, threshold: viewportHeight)
     }
 
-    /// Only the back-to-top button's ring needs UIKit: how far down the loaded content the page is.
+    /// UIKit supplies progress and user-driven tab-bar motion independently of pull-to-refresh.
     @ViewBuilder
     private func scrollObserver() -> some View {
-        if showsScrollToTop {
+        if showsScrollToTop || (placement == .tab && tabBarScroll != nil) {
             let button = topButton
-            ScrollOffsetObserver(onScroll: { _ in }, onProgress: { value in button.progressed(to: value) })
+            ScrollOffsetObserver(
+                onScroll: { _ in },
+                onProgress: showsScrollToTop ? { value in button.progressed(to: value) } : nil,
+                onScrollActivity: placement == .tab ? { offset, isInteracting in
+                    tabBarScroll?.scrolled(to: offset, isInteracting: isInteracting)
+                } : nil
+            )
         }
     }
 
@@ -340,18 +348,21 @@ private struct FixedPageLayout: Layout {
 struct ScrollOffsetObserver: UIViewRepresentable {
     let onScroll: @MainActor (CGFloat) -> Void
     var onProgress: (@MainActor (CGFloat) -> Void)?
+    var onScrollActivity: (@MainActor (_ offset: CGFloat, _ isInteracting: Bool) -> Void)?
 
     func makeUIView(context: Context) -> ObserverView {
         let view = ObserverView()
         view.isUserInteractionEnabled = false
         view.onScroll = onScroll
         view.onProgress = onProgress
+        view.onScrollActivity = onScrollActivity
         return view
     }
 
     func updateUIView(_ view: ObserverView, context: Context) {
         view.onScroll = onScroll
         view.onProgress = onProgress
+        view.onScrollActivity = onScrollActivity
     }
 
     static func dismantleUIView(_ view: ObserverView, coordinator: ()) {
@@ -361,6 +372,7 @@ struct ScrollOffsetObserver: UIViewRepresentable {
     final class ObserverView: UIView {
         var onScroll: (@MainActor (CGFloat) -> Void)?
         var onProgress: (@MainActor (CGFloat) -> Void)?
+        var onScrollActivity: (@MainActor (CGFloat, Bool) -> Void)?
         private weak var scrollView: UIScrollView?
         private var observation: NSKeyValueObservation?
 
@@ -391,9 +403,14 @@ struct ScrollOffsetObserver: UIViewRepresentable {
                 MainActor.assumeIsolated {
                     let y = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
                     self?.onScroll?(y)
+                    let range = max(0, scrollView.contentSize.height + scrollView.adjustedContentInset.top
+                        + scrollView.adjustedContentInset.bottom - scrollView.bounds.height)
+                    // Clamp rubber-banding at both ends so a bounce cannot reverse the bar.
+                    self?.onScrollActivity?(
+                        min(range, max(0, y)),
+                        scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating
+                    )
                     if let onProgress = self?.onProgress {
-                        let range = scrollView.contentSize.height + scrollView.adjustedContentInset.top
-                            + scrollView.adjustedContentInset.bottom - scrollView.bounds.height
                         onProgress(range > 0 ? min(1, max(0, y / range)) : 0)
                     }
                 }

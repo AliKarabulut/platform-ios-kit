@@ -17,19 +17,6 @@ extension View {
     }
 }
 
-private struct ScrolledPastTopActionKey: EnvironmentKey {
-    static let defaultValue: (@MainActor (Bool) -> Void)? = nil
-}
-
-extension EnvironmentValues {
-    var scrolledPastTopAction: (@MainActor (Bool) -> Void)? {
-        get { self[ScrolledPastTopActionKey.self] }
-        set { self[ScrolledPastTopActionKey.self] = newValue }
-    }
-}
-
-private let compactScrollOffset: CGFloat = 24
-
 private struct BookRefreshModifier: ViewModifier {
     let accessibilityLabel: String
     let indicatorTopInset: CGFloat
@@ -37,7 +24,6 @@ private struct BookRefreshModifier: ViewModifier {
 
     private static let minimumVisible: Duration = .milliseconds(650)
 
-    @Environment(\.scrolledPastTopAction) private var scrolledPastTopAction
     @State private var pullDistance: CGFloat = 0
     @State private var refreshing = false
 
@@ -45,10 +31,7 @@ private struct BookRefreshModifier: ViewModifier {
         content
             .refreshable { await run() }
             .background(
-                ScrollViewPullObserver(
-                    onPull: { pullDistance = $0 },
-                    onScrolledPastTop: scrolledPastTopAction
-                )
+                ScrollViewPullObserver(onPull: { pullDistance = $0 })
             )
             .overlay(alignment: .top) {
                 BookPencilRefreshIndicator(
@@ -204,20 +187,17 @@ private struct BookPencilRefreshIndicator: View {
 
 private struct ScrollViewPullObserver: UIViewRepresentable {
     let onPull: @MainActor (CGFloat) -> Void
-    let onScrolledPastTop: (@MainActor (Bool) -> Void)?
 
     func makeUIView(context: Context) -> PullObserverView {
         let view = PullObserverView()
         view.isUserInteractionEnabled = false
         view.backgroundColor = .clear
         view.onPull = onPull
-        view.onScrolledPastTop = onScrolledPastTop
         return view
     }
 
     func updateUIView(_ view: PullObserverView, context: Context) {
         view.onPull = onPull
-        view.onScrolledPastTop = onScrolledPastTop
     }
 
     static func dismantleUIView(_ view: PullObserverView, coordinator: ()) {
@@ -227,7 +207,6 @@ private struct ScrollViewPullObserver: UIViewRepresentable {
 
 private final class PullObserverView: UIView {
     var onPull: (@MainActor (CGFloat) -> Void)?
-    var onScrolledPastTop: (@MainActor (Bool) -> Void)?
     private weak var scrollView: UIScrollView?
     private var observation: NSKeyValueObservation?
     private var lastReported: CGFloat = -1
@@ -265,9 +244,6 @@ private final class PullObserverView: UIView {
             control.tintColor = .clear
         }
         let offset = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
-        if scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating {
-            onScrolledPastTop?(offset > compactScrollOffset)
-        }
         let pull = max(0, -offset)
         guard pull != lastReported else { return }
         lastReported = pull

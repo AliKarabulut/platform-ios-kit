@@ -86,6 +86,16 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
   in the same tick as the close. Keep a sheet's `id` and content unchanged while it hides.
 - A pushed page that hides the navigation bar gets the edge swipe back from `AppScreen` (placement
   `.pushed`) or `appInteractivePop()`; the swipe is refused on a stack's root and during a transition.
+- A tab root owns an `AppTabBarScrollState`, supplies it to its page with
+  `.environment(\.appTabBarScrollState, state)`, and applies `.appScrollResponsiveTabBar(state)`
+  to its floating bar before outer padding. `AppScreen` reports user scrolling independently of
+  refresh: downward travel compacts after 24 pt from the top, upward travel reveals anywhere,
+  with 8 pt of directional hysteresis. The observer clamps bounce to the scrollable range;
+  programmatic changes only update the baseline (returning to the top also expands). The host
+  resets on tab activation and return from a pushed page. Keep the state scoped to that root,
+  away from destinations and sheets. The bar alone observes changes; page/footer clearance stays
+  fixed. Reduce Motion, VoiceOver and accessibility text sizes keep the bar full size. The old
+  refresh-only `scrolledPastTopAction` is replaced by this contract.
 - Activity goes through `ActivityTracker.action` (held while the socket is down); an app passes
   its `SessionReplay` to `AppRealtime` and `ActivityReporter`, and calls
   `AppRealtime.sessionRenewed()` after a sign-in that keeps the same user and install.
