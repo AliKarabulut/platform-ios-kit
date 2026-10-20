@@ -211,10 +211,14 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
             let button = topButton
             ScrollOffsetObserver(
                 onScroll: { _ in },
-                onProgress: showsScrollToTop ? { value in button.progressed(to: value) } : nil,
-                onScrollActivity: placement == .tab ? { offset, isInteracting in
+                onProgress: { value in
+                    guard showsScrollToTop else { return }
+                    button.progressed(to: value)
+                },
+                onScrollActivity: { offset, isInteracting in
+                    guard placement == .tab else { return }
                     tabBarScroll?.scrolled(to: offset, isInteracting: isInteracting)
-                } : nil
+                }
             )
         }
     }
