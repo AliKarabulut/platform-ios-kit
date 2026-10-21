@@ -109,6 +109,11 @@ are preserved. An accepted nullable avatar URL may clear the previous value.
   The single content tree mounts hidden; opening waits for a measurement from that presentation
   generation before moving. Later content, locale, window and Dynamic Type changes resize the
   panel with a short spring, suppressed under Reduce Motion or disabled UIKit animations.
+  The native controller owns the live measurement and applies anchor updates directly, including
+  changes inside the separately hosted content. Its own bounds/safe area define the height cap;
+  opening tasks must never reinstall a captured pre-measurement configuration. The marker asks
+  for the stack's ideal vertical size so a constrained viewport cannot hide lower controls from
+  the measurement. Native geometry changes and wrapper updates reconcile on the next actor turn.
   Fixed-detent sheets remain the default. See native guide 96; this addition was source-reviewed
   only, with native compilation and rendered verification left to an authorized host build.
 - A pushed page that hides the navigation bar gets the edge swipe back from `AppScreen` (placement
