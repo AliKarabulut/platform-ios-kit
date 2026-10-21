@@ -18,6 +18,47 @@ final class OverlayAndStudyComponentTests: XCTestCase {
 
     // MARK: Bottom sheet
 
+    func testContentFittingIncludesSafeAreaAndCapsTallContent() {
+        let configuration = AppBottomSheetConfiguration(contentInteraction: .scrolls, fitsContent: true)
+        let compact = configuration.fitting(
+            contentHeight: 420.2, containerHeight: 900, safeAreaTop: 59, safeAreaBottom: 34
+        )
+        XCTAssertEqual(compact.detents, [.height(455)])
+        XCTAssertEqual(compact.initialDetent, .height(455))
+        XCTAssertEqual(compact.contentInteraction, .scrolls)
+
+        let tall = configuration.fitting(
+            contentHeight: 1_400, containerHeight: 900, safeAreaTop: 59, safeAreaBottom: 34
+        )
+        XCTAssertEqual(tall.detents, [.height(810)])
+        XCTAssertEqual(tall.fitting(
+            contentHeight: 200, containerHeight: 900, safeAreaTop: 59, safeAreaBottom: 34
+        ).detents, [.height(234)], "hiding optional content shrinks a previously capped panel")
+
+        let shortWindow = configuration.fitting(
+            contentHeight: 1_400, containerHeight: 300, safeAreaTop: 40, safeAreaBottom: 0
+        )
+        XCTAssertEqual(shortWindow.detents, [.height(260)])
+    }
+
+    func testContentFittingKeepsFixedSheetsAndWaitsForValidMeasurements() {
+        let fixed = AppBottomSheetConfiguration(detents: [.height(460), .fraction(0.9)])
+        XCTAssertEqual(fixed.fitting(
+            contentHeight: 200, containerHeight: 900, safeAreaTop: 0, safeAreaBottom: 34
+        ), fixed)
+
+        let fitted = AppBottomSheetConfiguration(fitsContent: true, maximumContentHeightRatio: 2)
+        XCTAssertEqual(fitted.maximumContentHeightRatio, 0.9)
+        for height in [CGFloat.zero, -1, .nan, .infinity] {
+            XCTAssertEqual(fitted.fitting(
+                contentHeight: height, containerHeight: 900, safeAreaTop: 0, safeAreaBottom: 34
+            ), fitted)
+        }
+        XCTAssertEqual(fitted.fitting(
+            contentHeight: 200, containerHeight: 0, safeAreaTop: 0, safeAreaBottom: 0
+        ), fitted)
+    }
+
     func testOneSheetAtATimeASecondWaitsForTheFirstToClose() {
         let coordinator = BottomSheetCoordinator()
         var dismissals: [String] = []

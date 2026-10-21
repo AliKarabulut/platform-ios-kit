@@ -11,6 +11,7 @@ final class LocalizationStore: ObservableObject {
     private let persistence: TranslationBundlePersistence
     private let notificationClient: TranslationBundleClient
     private let notificationPersistence: TranslationBundlePersistence
+    private var activationGeneration = 0
     private var refreshTask: Task<Void, Never>?
     private var notificationRefreshTask: Task<Void, Never>?
     private var contentBundles: [String: TranslationBundle] = [:]
@@ -46,10 +47,14 @@ final class LocalizationStore: ObservableObject {
 
     func activate(locale requestedLocale: String) async {
         let normalized = InterfaceLanguage.normalized(requestedLocale)
-        locale = normalized
-
+        activationGeneration += 1
+        let generation = activationGeneration
         let cached = try? await persistence.load(locale: normalized)
-        guard !Task.isCancelled, locale == normalized else { return }
+        guard !Task.isCancelled, activationGeneration == generation else { return }
+        // Publish the requested locale and its cache together. A language change must not show
+        // the previous language's bundle under the new language's layout direction.
+        if locale != normalized { notificationBundle = nil }
+        locale = normalized
         bundle = cached
 
         refreshTask?.cancel()

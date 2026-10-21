@@ -13,6 +13,7 @@ actor NarrationAudioCache {
 
     func resolve(_ remoteURL: URL) async throws -> URL {
         try Task.checkCancellation()
+        let generation = await diskCache.currentGeneration()
         if let cached = await diskCache.file(for: remoteURL, kind: .audio) {
             return cached
         }
@@ -27,7 +28,7 @@ actor NarrationAudioCache {
             try? FileManager.default.removeItem(at: temporary)
             throw URLError(.badServerResponse)
         }
-        return try await diskCache.insertFile(at: temporary, for: remoteURL, kind: .audio)
+        return try await diskCache.insertFile(at: temporary, for: remoteURL, kind: .audio, generation: generation)
     }
 
     func playableURL(for remoteURL: URL) async -> URL {

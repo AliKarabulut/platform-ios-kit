@@ -15,11 +15,15 @@ nonisolated protocol SupportClientProtocol: Sendable {
     func markRequestBoxOpened() async throws -> RequestBoxState
     func reportReasons(for type: ReportTargetType) async throws -> ReportReasons
     func createReport(_ request: CreateReportRequest) async throws -> CreateReportReceipt
+    func createGameParticipantReport(_ request: CreateGameParticipantReportRequest) async throws -> CreateReportReceipt
     func versionStatus() async throws -> AppVersionStatus
 }
 
 extension SupportClientProtocol {
     func versionStatus() async throws -> AppVersionStatus { throw CancellationError() }
+    func createGameParticipantReport(_ request: CreateGameParticipantReportRequest) async throws -> CreateReportReceipt {
+        throw CancellationError()
+    }
 }
 
 nonisolated final class SupportClient: SupportClientProtocol, Sendable {
@@ -130,6 +134,12 @@ nonisolated final class SupportClient: SupportClientProtocol, Sendable {
     func createReport(_ request: CreateReportRequest) async throws -> CreateReportReceipt {
         try await apiClient.send(try APIRequest(
             endpoint: APIEndpoint(.post, path: "/reports"), body: request
+        ))
+    }
+
+    func createGameParticipantReport(_ request: CreateGameParticipantReportRequest) async throws -> CreateReportReceipt {
+        try await apiClient.send(try APIRequest(
+            endpoint: APIEndpoint(.post, path: "/reports/game-participants"), body: request
         ))
     }
 

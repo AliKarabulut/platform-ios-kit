@@ -259,17 +259,32 @@ nonisolated struct CreateReportRequest: Codable, Equatable, Sendable {
     let selection: ReportSelection?
 }
 
+/// A game seat is public within a match; the player's private account ID stays on the server.
+nonisolated struct GameParticipantReportTarget: Equatable, Sendable {
+    let matchID: String
+    let seat: Int
+}
+
+nonisolated struct CreateGameParticipantReportRequest: Codable, Equatable, Sendable {
+    let matchID: String
+    let seat: Int
+    let reason: String
+    let message: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case matchID = "matchId"
+        case seat, reason, message
+    }
+}
+
 nonisolated enum ReportRequestRules {
     static let messageMaximumLength = 1_000
     static let selectionMaximumLength = 5_000
     static let translationMaximumLength = 20_000
 
     static func makeRequest(target: ReportTarget, reason: ReportReason, message: String) throws -> CreateReportRequest {
-        let normalizedMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
-            .precomposedStringWithCanonicalMapping
-        guard normalizedMessage.unicodeScalars.count <= messageMaximumLength,
-              !reason.messageRequired || !normalizedMessage.isEmpty,
-              !target.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let normalizedMessage = try normalizeMessage(message, reason: reason)
+        guard !target.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { throw SupportValidationError.invalidTicket }
 
         let location = validLocation(target.location, for: target.type)
@@ -282,9 +297,30 @@ nonisolated enum ReportRequestRules {
             targetID: target.id,
             location: location,
             reason: reason.key,
-            message: normalizedMessage.isEmpty ? nil : normalizedMessage,
+            message: normalizedMessage,
             selection: selection
         )
+    }
+
+    static func makeGameParticipantRequest(
+        target: GameParticipantReportTarget, reason: ReportReason, message: String
+    ) throws -> CreateGameParticipantReportRequest {
+        guard UUID(uuidString: target.matchID) != nil, (0...7).contains(target.seat) else {
+            throw SupportValidationError.invalidTicket
+        }
+        return CreateGameParticipantReportRequest(
+            matchID: target.matchID, seat: target.seat, reason: reason.key,
+            message: try normalizeMessage(message, reason: reason)
+        )
+    }
+
+    private static func normalizeMessage(_ message: String, reason: ReportReason) throws -> String? {
+        let normalized = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            .precomposedStringWithCanonicalMapping
+        guard normalized.unicodeScalars.count <= messageMaximumLength,
+              !reason.messageRequired || !normalized.isEmpty
+        else { throw SupportValidationError.invalidTicket }
+        return normalized.isEmpty ? nil : normalized
     }
 
     private static func validLocation(_ input: ReportLocation?, for type: ReportTargetType) -> ReportLocation? {

@@ -6,6 +6,7 @@ struct AuthButton<Icon: View>: View {
     let backgroundColor: Color
     let foregroundColor: Color
     var borderColor: Color
+    var loadingLabel = ""
     var isLoading = false
     var isDisabled = false
     @ViewBuilder var icon: () -> Icon
@@ -17,16 +18,24 @@ struct AuthButton<Icon: View>: View {
             action()
         } label: {
             HStack(spacing: AppSpacing.three) {
+                icon()
+                Text(title)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.center)
+            }
+            .opacity(isLoading ? 0 : 1)
+            .overlay {
                 if isLoading {
-                    ProgressView().tint(foregroundColor)
-                } else {
-                    icon()
-                    Text(title).font(.headline)
+                    ProgressView()
+                        .tint(foregroundColor)
+                        .accessibilityHidden(true)
                 }
             }
             .foregroundStyle(foregroundColor)
-            .frame(maxWidth: .infinity, minHeight: 54)
             .padding(.horizontal, AppSpacing.four)
+            .padding(.vertical, AppSpacing.two)
+            .frame(maxWidth: .infinity, minHeight: 54)
             .background(backgroundColor, in: RoundedRectangle(cornerRadius: AppRadius.button))
             .overlay {
                 RoundedRectangle(cornerRadius: AppRadius.button)
@@ -38,13 +47,14 @@ struct AuthButton<Icon: View>: View {
         .disabled(isDisabled || isLoading)
         .opacity(isDisabled && !isLoading ? 0.6 : 1)
         .accessibilityLabel(title)
-        .accessibilityValue(isLoading ? "Loading" : "")
+        .accessibilityValue(isLoading ? loadingLabel : "")
     }
 }
 
 extension AuthButton where Icon == GoogleLogo {
     static func google(
         title: String,
+        loadingLabel: String = "",
         isLoading: Bool = false,
         isDisabled: Bool = false,
         action: @escaping @MainActor () -> Void
@@ -54,6 +64,7 @@ extension AuthButton where Icon == GoogleLogo {
             backgroundColor: AppColor.surface,
             foregroundColor: AppColor.text,
             borderColor: AppColor.separator,
+            loadingLabel: loadingLabel,
             isLoading: isLoading,
             isDisabled: isDisabled,
             icon: { GoogleLogo() },
@@ -66,6 +77,7 @@ extension AuthButton where Icon == AppleLogo {
     static func apple(
         title: String,
         colorScheme: ColorScheme,
+        loadingLabel: String = "",
         isLoading: Bool = false,
         isDisabled: Bool = false,
         action: @escaping @MainActor () -> Void
@@ -76,6 +88,7 @@ extension AuthButton where Icon == AppleLogo {
             backgroundColor: isDark ? .white : .black,
             foregroundColor: isDark ? .black : .white,
             borderColor: .clear,
+            loadingLabel: loadingLabel,
             isLoading: isLoading,
             isDisabled: isDisabled,
             icon: { AppleLogo() },

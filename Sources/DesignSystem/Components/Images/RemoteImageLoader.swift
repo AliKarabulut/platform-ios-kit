@@ -83,6 +83,7 @@ final class RemoteImageLoader {
     private var prefetchQueue: [VariantKey] = []
     private var queuedPrefetches: Set<VariantKey> = []
     private var runningPrefetches = 0
+    private var generation = 0
     private let session: URLSession
     private let diskCache: DiskCache
 
@@ -138,6 +139,19 @@ final class RemoteImageLoader {
         pixelSizes = [:]
     }
 
+    /// A user clear also drops queued work; late completions cannot repopulate memory.
+    func cancelPendingAndClearMemory() {
+        generation += 1
+        for task in downloads.values { task.cancel() }
+        for task in decodes.values { task.cancel() }
+        downloads = [:]
+        decodes = [:]
+        prefetchQueue = []
+        queuedPrefetches = []
+        runningPrefetches = 0
+        clearMemory()
+    }
+
     /// An error means every attempt failed.
     func image(for url: URL, request: RemoteImageRequest) async throws -> UIImage {
         if let cached = cached(url, request: request) { return cached }
@@ -162,8 +176,12 @@ final class RemoteImageLoader {
 
     /// Downloads into the disk cache only (no decode), for images whose frame is not known yet.
     func prefetchData(_ urls: [URL]) {
+        let generation = generation
         for url in urls where downloads[url] == nil {
-            Task(priority: .utility) { _ = try? await self.data(for: url) }
+            Task(priority: .utility) {
+                guard generation == self.generation else { return }
+                _ = try? await self.data(for: url)
+            }
         }
     }
 
@@ -173,9 +191,11 @@ final class RemoteImageLoader {
             queuedPrefetches.remove(key)
             guard cached(key.url, request: key.request) == nil else { continue }
             runningPrefetches += 1
+            let generation = generation
             let task = decodes[key] ?? startDecode(key, priority: .utility)
             Task(priority: .utility) {
                 _ = try? await task.value
+                guard generation == self.generation else { return }
                 self.runningPrefetches -= 1
                 self.pumpPrefetches()
             }
@@ -183,14 +203,18 @@ final class RemoteImageLoader {
     }
 
     private func startDecode(_ key: VariantKey, priority: TaskPriority) -> Task<UIImage, Error> {
+        let generation = generation
         let task = Task<UIImage, Error>(priority: priority) {
-            defer { self.decodes[key] = nil }
+            defer { if generation == self.generation { self.decodes[key] = nil } }
             let data = try await self.data(for: key.url)
+            try Task.checkCancellation()
             let request = key.request
             // detached so the decode stays off the main actor
             let decoded = await Task.detached(priority: priority) {
                 Self.decode(data, request: request)
             }.value
+            try Task.checkCancellation()
+            guard generation == self.generation else { throw CancellationError() }
             guard let decoded else {
                 // a damaged file in the cache decodes to nothing; drop it so the next try downloads
                 await self.diskCache.remove(key.url, kind: .images)
@@ -220,14 +244,25 @@ final class RemoteImageLoader {
         if let running = downloads[url] { return try await running.value }
         let session = session
         let diskCache = diskCache
+        let generation = generation
         let task = Task<Data, Error> {
-            defer { self.downloads[url] = nil }
+            defer { if generation == self.generation { self.downloads[url] = nil } }
+            try Task.checkCancellation()
+            let diskGeneration = await diskCache.currentGeneration()
             if let stored = await diskCache.data(for: url, kind: .images) { return stored }
             var attempt = 0
             while true {
                 do {
                     let data = try await Self.fetch(url, session: session)
-                    _ = try? await diskCache.insert(data, for: url, kind: .images)
+                    try Task.checkCancellation()
+                    do {
+                        _ = try await diskCache.insert(data, for: url, kind: .images, generation: diskGeneration)
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        // A full or unavailable disk must not prevent showing a downloaded image.
+                    }
+                    try Task.checkCancellation()
                     return data
                 } catch {
                     guard Self.isTransient(error), attempt < Self.retryDelays.count else { throw error }

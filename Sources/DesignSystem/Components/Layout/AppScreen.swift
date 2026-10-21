@@ -265,7 +265,7 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
     }
 
     private func bottomPadding(safeBottom: CGFloat) -> CGFloat {
-        if placement == .tab { return AppLayout.tabBarClearance }
+        if placement == .tab { return hasFooter ? AppSpacing.four : AppLayout.tabBarClearance }
         if hasFooter { return AppSpacing.four }
         return AppScreenMetrics.bottomInset(safeAreaBottom: safeBottom) - safeBottom
     }
@@ -299,7 +299,11 @@ struct AppScreen<Header: View, Content: View, Footer: View>: View {
                 .padding(.horizontal, AppSpacing.four)
                 .frame(maxWidth: AppLayout.maximumContentWidth)
                 .padding(.top, AppSpacing.three)
-                .padding(.bottom, AppScreenMetrics.bottomInset(safeAreaBottom: safeBottom) - safeBottom + keyboardLift)
+                // A tab footer sits above the host's floating tab bar; its scroll content only
+                // needs the ordinary gap because the safe-area inset already reserves this layer.
+                .padding(.bottom, placement == .tab
+                    ? max(0, AppLayout.tabBarClearance - safeBottom)
+                    : AppScreenMetrics.bottomInset(safeAreaBottom: safeBottom) - safeBottom + keyboardLift)
                 .frame(maxWidth: .infinity)
                 .background(AppColor.background)
                 .overlay(alignment: .top) {

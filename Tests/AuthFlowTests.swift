@@ -223,6 +223,40 @@ final class AuthFlowTests: XCTestCase {
         XCTAssertTrue(KitHTTPStub.requests("POST", "/auth/refresh").isEmpty)
     }
 
+    // MARK: Atomic stored-user updates
+
+    func testDelayedUserUpdateCannotRestoreAReplacedAccount() async throws {
+        let persistence = AuthSessionPersistence(store: InMemoryKeychain(), namespace: KitSessions.namespace)
+        try await persistence.save(KitSessions.session(user: KitSessions.user(id: "old-user")))
+        let replacement = KitSessions.session(access: "replacement-access", refresh: "replacement-refresh",
+            user: KitSessions.user(id: "new-user"))
+        try await persistence.save(replacement)
+
+        try await persistence.updateUser(userID: "old-user") {
+            $0.replacingAvatarURL("https://media.example.test/old-account.webp")
+        }
+
+        let stored = try await persistence.load()
+        XCTAssertEqual(stored, replacement, "a delayed response must not persist the previous account")
+    }
+
+    func testUserUpdateMergesIntoFreshTokensAndAcceptsANullAvatar() async throws {
+        let persistence = AuthSessionPersistence(store: InMemoryKeychain(), namespace: KitSessions.namespace)
+        let user = KitSessions.user().replacingAvatarURL("https://media.example.test/previous.webp")
+        try await persistence.save(KitSessions.session(access: "refreshed-access", refresh: "refreshed-refresh", user: user))
+
+        try await persistence.updateUser(userID: user.id) { $0.replacingAvatarURL(nil) }
+
+        let loaded = try await persistence.load()
+        let stored = try XCTUnwrap(loaded)
+        XCTAssertEqual(stored.accessToken, "refreshed-access")
+        XCTAssertEqual(stored.refreshToken, "refreshed-refresh")
+        XCTAssertEqual(stored.user.id, user.id)
+        XCTAssertNil(stored.user.avatarUrl, "a server-authoritative null clears the previous image")
+        XCTAssertEqual(stored.user.locale, user.locale)
+        XCTAssertEqual(stored.user.onboardingCompleted, user.onboardingCompleted)
+    }
+
     // MARK: Standing signals (SIGNAL-U1)
 
     private func refusal(_ code: String, _ data: [String: JSONValue]) -> BackendAPIError {

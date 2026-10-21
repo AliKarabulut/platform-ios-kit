@@ -9,6 +9,18 @@ nonisolated enum NotificationKind: Hashable, Sendable {
     case comeback
     case unknown(String)
 
+    var wireValue: String {
+        switch self {
+        case .streak: "streak"
+        case .staffMessage: "staff_message"
+        case .system: "system"
+        case .reviewDue: "review_due"
+        case .readingNudge: "reading_nudge"
+        case .comeback: "comeback"
+        case let .unknown(value): value
+        }
+    }
+
     var symbolName: String {
         switch self {
         case .streak: "flame.fill"

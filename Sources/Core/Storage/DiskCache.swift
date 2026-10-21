@@ -34,6 +34,7 @@ actor DiskCache {
     private let now: Now
     private let maximumBytes: Int64
     private var bytesSincePrune: Int64?
+    private var writeGeneration = UUID()
 
     init(
         directory: URL? = nil,
@@ -71,8 +72,13 @@ actor DiskCache {
         file(for: remoteURL, kind: kind).flatMap { try? Data(contentsOf: $0) }
     }
 
+    /// A download captures this before starting; clear invalidates every older writer.
+    func currentGeneration() -> UUID { writeGeneration }
+
     @discardableResult
-    func insert(_ data: Data, for remoteURL: URL, kind: Kind) throws -> URL {
+    func insert(_ data: Data, for remoteURL: URL, kind: Kind, generation: UUID? = nil) throws -> URL {
+        try Task.checkCancellation()
+        if let generation, generation != writeGeneration { throw CancellationError() }
         let destination = location(for: remoteURL, kind: kind)
         try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: destination, options: .atomic)
@@ -81,7 +87,11 @@ actor DiskCache {
 
     /// Moves a finished download into the cache; a half-moved file never takes the final name.
     @discardableResult
-    func insertFile(at temporary: URL, for remoteURL: URL, kind: Kind) throws -> URL {
+    func insertFile(at temporary: URL, for remoteURL: URL, kind: Kind, generation: UUID? = nil) throws -> URL {
+        guard !Task.isCancelled, generation == nil || generation == writeGeneration else {
+            try? fileManager.removeItem(at: temporary)
+            throw CancellationError()
+        }
         let destination = location(for: remoteURL, kind: kind)
         let partial = destination.appendingPathExtension("part")
         try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -110,9 +120,10 @@ actor DiskCache {
     }
 
     func clear() throws {
+        writeGeneration = UUID()
+        bytesSincePrune = nil
         guard fileManager.fileExists(atPath: directory.path) else { return }
         try fileManager.removeItem(at: directory)
-        bytesSincePrune = nil
     }
 
     func prune() throws {

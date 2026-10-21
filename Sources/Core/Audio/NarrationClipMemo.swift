@@ -51,6 +51,7 @@ actor NarrationClipMemo {
     private let now: @Sendable () -> Date
     private var entries: [String: Entry]?
     private var saveTask: Task<Void, Never>?
+    private var generation = 0
 
     init(diskCache: DiskCache = .shared, now: @escaping @Sendable () -> Date = Date.init) {
         self.diskCache = diskCache
@@ -60,15 +61,18 @@ actor NarrationClipMemo {
 
     /// The remembered clip, only while its audio is on disk.
     func clip(for key: Key) async -> NarrationClip? {
+        let generation = generation
         let digest = key.digest
         guard var entry = loaded()[digest] else { return nil }
         guard now().timeIntervalSince(entry.usedAt) < DiskCache.maximumAge,
               await diskCache.contains(entry.audioURL, kind: .audio)
         else {
+            guard generation == self.generation else { return nil }
             entries?[digest] = nil
             scheduleSave()
             return nil
         }
+        guard generation == self.generation else { return nil }
         entry.usedAt = now()
         entries?[digest] = entry
         scheduleSave()
@@ -92,6 +96,7 @@ actor NarrationClipMemo {
     }
 
     func clear() {
+        generation += 1
         saveTask?.cancel()
         saveTask = nil
         entries = [:]

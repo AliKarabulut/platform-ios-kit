@@ -67,6 +67,37 @@ struct DiskCacheTests {
         #expect(!FileManager.default.fileExists(atPath: root.path))
     }
 
+    @Test("A clear rejects old image and audio writes, including an initially empty cache")
+    func clearRejectsOldDownloads() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = DiskCache(directory: root)
+        let remote = try #require(URL(string: "https://cdn.example/pending.webp"))
+        let audio = try #require(URL(string: "https://cdn.example/pending.mp3"))
+        let generation = await cache.currentGeneration()
+        try await cache.clear()
+        try await cache.clear()
+
+        do {
+            _ = try await cache.insert(Data([1]), for: remote, kind: .images, generation: generation)
+            Issue.record("an old image download must not recreate the cleared cache")
+        } catch is CancellationError {} catch { throw error }
+
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try Data([2]).write(to: temporary)
+        do {
+            _ = try await cache.insertFile(at: temporary, for: audio, kind: .audio, generation: generation)
+            Issue.record("an old audio download must not recreate the cleared cache")
+        } catch is CancellationError {} catch { throw error }
+        #expect(!FileManager.default.fileExists(atPath: temporary.path))
+        #expect(try await cache.sizeBytes() == 0)
+
+        let current = await cache.currentGeneration()
+        try await cache.insert(Data([3]), for: remote, kind: .images, generation: current)
+        #expect(await cache.data(for: remote, kind: .images) == Data([3]))
+    }
+
     private func folder(_ name: String, in root: URL) throws -> URL {
         let url = root.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

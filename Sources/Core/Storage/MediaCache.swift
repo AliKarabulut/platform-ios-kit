@@ -14,7 +14,7 @@ enum MediaCache {
         images: RemoteImageLoader = .shared,
         clips: NarrationClipMemo = .shared
     ) async throws {
-        images.clearMemory()
+        images.cancelPendingAndClearMemory()
         await clips.clear()
         try await diskCache.clear()
     }

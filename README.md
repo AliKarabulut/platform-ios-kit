@@ -37,6 +37,12 @@ changes after a release (the previous build's data would be orphaned).
 The app also ships `BundledStrings.en.json` (its client translation file's English column, an
 i18next tree) for `AppStrings`, the one way a view reads interface text.
 
+Stored account-field updates use `AuthSessionPersistence.updateUser(userID:transform:)`.
+It checks the current identity, merges the accepted field into the latest session, and saves in
+one actor turn without suspension. Hosts must call that operation once instead of awaiting a
+separate load and save; a delayed response for a replaced account is ignored and refreshed tokens
+are preserved. An accepted nullable avatar URL may clear the previous value.
+
 ## Rules
 
 - Nothing in `Sources/` names a product. A product-specific value is a host-contract member.
@@ -66,6 +72,14 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
   its root as a fresh guest afterwards. Both files are `#if DEBUG`, so a Release binary has
   neither; the row's copy is fixed English developer text (the one exception to caller-supplied
   strings).
+- Interface-language settings use `InterfaceLocalesClient` and `InterfaceLocalesStore`
+  (`Core/Localization`): the catalogue is public, the selected language is saved through the
+  authenticated settings route, and only an accepted response commits `AppLanguagePreference`.
+  The `system` marker stays on the device; the server receives the offered device language or the
+  catalogue default. The host observes `AppLanguagePreference.didChange`, activates its
+  `LocalizationStore`, and invalidates only queries whose values contain localized names. A
+  language change never clears active game, study, navigation or account state. Existing hosts
+  retain their established preference keys when adapting this pattern.
 - The app sets `.environment(\.locale, Locale(identifier: <interface language>))` at its root,
   beside the layout direction: system-formatted dates, `AppDateField` and the overlay window's
   toasts and dialogs follow it, never the device's language.
@@ -84,8 +98,24 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
   carry its own sheets; the layer takes touches only while the sheet is up. `onDismiss` runs as
   the sheet starts to hide, `onDismissed` once it has finished: push the next page from there, never
   in the same tick as the close. Keep a sheet's `id` and content unchanged while it hides.
+  The controller mounts hidden and owns the presentation / dismissal animations directly;
+  dragging reports state through its delegate. Reduce Motion suppresses the slide.
+- Opt into content fitting with `AppBottomSheetConfiguration(fitsContent: true)`, and apply
+  `.appBottomSheetContentHeight()` to the natural content stack **inside** its `ScrollView`,
+  after all top/horizontal/bottom padding. Use one marker, an eager stack/grid, and no minimum
+  height based on the viewport. The presenter adds its optional title scaffold and bottom safe
+  area, then caps the result at `maximumContentHeightRatio` (default and hard ceiling: 0.9),
+  leaving the rest scrollable. Do not also add external top padding or bottom safe-area padding.
+  The single content tree mounts hidden; opening waits for a measurement from that presentation
+  generation before moving. Later content, locale, window and Dynamic Type changes resize the
+  panel with a short spring, suppressed under Reduce Motion or disabled UIKit animations.
+  Fixed-detent sheets remain the default. See native guide 96; this addition was source-reviewed
+  only, with native compilation and rendered verification left to an authorized host build.
 - A pushed page that hides the navigation bar gets the edge swipe back from `AppScreen` (placement
   `.pushed`) or `appInteractivePop()`; the swipe is refused on a stack's root and during a transition.
+- An `AppScreen` tab footer reserves the floating tab bar's clearance below its action. The scroll
+  content then uses the ordinary footer gap, so that clearance is counted once. Features never
+  add their own tab-bar padding (see `~/ai-documents/rehber/96-native-swiftui-ui-primitives-localization-widget.md`).
 - A tab root owns an `AppTabBarScrollState`, supplies it to its page with
   `.environment(\.appTabBarScrollState, state)`, and applies `.appScrollResponsiveTabBar(state)`
   to its floating bar before outer padding. `AppScreen` reports user scrolling independently of
@@ -110,6 +140,26 @@ i18next tree) for `AppStrings`, the one way a view reads interface text.
   with its own copy and benefits.
   The app sets `PaywallPresenter.shared.isPlus` and `onSkippedForPlus`: an app-opened paywall never
   shows for a Plus reader, and `.onboarding` never opens one.
+
+## Provider sign-in surfaces
+
+`DesignSystem/Components/Auth/AuthSurface.swift` carries the first app's provider-panel layout:
+an inline error, caller-supplied Apple control, `AuthButton.google` with the vector brand mark,
+optional secondary content and a wrapping footer. `AppSignInSheet` adds a compact heading, one
+scroll view and an explicit close action. All copy and accessibility identifiers come from the
+host; `identifierPrefix` defaults to `auth`. The host owns credentials, analytics, pending provider,
+server errors and successful dismissal. Never introduce a second account or guest-linking store
+inside the presentation component.
+
+Present the content through the host's existing `appBottomSheet` using
+`AppBottomSheetConfiguration.signIn(accessibilityText:)`: 460 pt initially, expandable to 90%,
+starting expanded at accessibility text sizes. Do not also add the presenter's title/subtitle or
+top padding; the shared content owns them and lets the heading scroll with large text. Pass a
+localized `loadingLabel`. Both provider actions and the close button disable while busy.
+The host may use the native Apple button or an existing `AuthButton.apple` wired to its injected
+credential provider. Keep provider cancellation silent and retain the host's optional guest bearer
+exchange. See `~/ai-documents/rehber/96-native-swiftui-ui-primitives-localization-widget.md`.
+This extraction was source-reviewed only; native compilation and rendered review remain host work.
 
 ## Media cache: the one way an app loads images and audio
 
@@ -142,3 +192,44 @@ Scripts/          typecheck.sh, type-check stand-ins for third-party-importing f
 docs/             syncs from the first app (QUIZREAD-SYNC-<date>.md: each commit, its class and kit target)
 Tests/            product-free XCTest files, compiled by each app's unit-test target
 ```
+
+## Badges
+
+`Sources/Features/Badges/BadgeClient.swift` is the app-scoped catalogue/refresh/equip contract. `BadgeStore` scopes responses to an account generation, treats capability404 as unavailable, and never invents earned state. `load(apiClient:userID:)` performs explicit reconciliation; `equip(_:)` accepts only an earned selection or nil and waits for the server answer. The host provides localized labels; returned catalogue titles/descriptions are server-localized. Profile fields have separate owners and accepted changes stay saved if a later field fails. Source policy: `../platform-backend/doc/modules/badges-module.md`.
+
+## Avatar catalogue
+
+`Features/Avatars/AvatarClient.swift` is the optional `avatars` capability's product-free client
+and paged store. It searches the assigned catalogue by keywords, loads 40 rows at a time using
+server cursor pagination, and selects only a catalogue id (`PUT /avatars/me`); the server returns
+the canonical global account image URL. Hosts render it through `RemoteImage` and persist the
+server response in their auth-session snapshot with `replacingAvatarURL`. Search changes drop
+older result generations; loading, error and empty presentation remain the host's responsibility.
+
+## Notifications inbox
+
+`Features/Notifications/Store/NotificationInboxStore.swift` composes the existing
+`NotificationsClientProtocol`, `QueryClient` and notification models without product values.
+The host calls `sessionChanged(identity:)` as authentication changes, `refreshUnread` on session
+start/foreground/new notification, and `load`/`loadMore` from its inbox. The store provides grouped
+rows, cursor deduplication, server-confirmed read operations, unread count and failure state.
+A session generation rejects old account responses; a page generation rejects pages superseded
+by refresh/read mutations. The injected badge closure is the host's OS boundary; no push-permission
+request is needed to read an inbox. Hosts own navigation and their localized screen controls.
+
+Use `NotificationTextRenderer` with the notification namespace from `LocalizationStore` and the
+host's bundled English fallback. It handles staff message literals, scalar interpolation,
+snake/camel aliases, reserved app name and unknown-key fallback. `NotificationKind.wireValue`
+preserves backend kinds, including unknown ones, for the host's deep-link and analytics contracts.
+
+
+## Locked-setting guidance
+
+`SettingsToggleRow(isDisabled:onDisabledTap:)` can explain the prerequisite for a blocked choice.
+Register the enabling control with `productTourTarget`, then present `SpotlightHintCenter` with
+localized copy and its real action. The caller brings an off-screen target into view before
+measurement and dismisses on page/scene changes. The hint uses the tour finger (static under
+Reduce Motion); its target is an accessible button (`spotlight.target`), with a separate dismissal
+surface (`spotlight.dismiss`). Dismissal invalidates pending measurement, so navigation cannot
+resurrect a stale hint. See native guide 96 for settings/overlay composition. Source reviewed only;
+no native build, compilation, typecheck or tests were run for this refinement.

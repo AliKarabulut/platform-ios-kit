@@ -45,6 +45,8 @@ struct AppBottomSheetConfiguration: Equatable {
     let allowsInteractiveDismissal: Bool
     let contentInteraction: AppBottomSheetContentInteraction
     let cornerRadius: CGFloat
+    let fitsContent: Bool
+    let maximumContentHeightRatio: CGFloat
 
     init(
         detents: Set<AppBottomSheetDetent> = [.medium],
@@ -52,7 +54,9 @@ struct AppBottomSheetConfiguration: Equatable {
         showsDragIndicator: Bool = true,
         allowsInteractiveDismissal: Bool = true,
         contentInteraction: AppBottomSheetContentInteraction = .resizes,
-        cornerRadius: CGFloat = 20
+        cornerRadius: CGFloat = 20,
+        fitsContent: Bool = false,
+        maximumContentHeightRatio: CGFloat = AppBottomSheetConfiguration.maximumHeightRatio
     ) {
         let resolvedDetents = detents.isEmpty ? Set([AppBottomSheetDetent.medium]) : detents
         self.detents = resolvedDetents
@@ -69,6 +73,29 @@ struct AppBottomSheetConfiguration: Equatable {
         self.allowsInteractiveDismissal = allowsInteractiveDismissal
         self.contentInteraction = contentInteraction
         self.cornerRadius = max(cornerRadius, 0)
+        self.fitsContent = fitsContent
+        self.maximumContentHeightRatio = maximumContentHeightRatio.isFinite
+            ? min(max(maximumContentHeightRatio, 0.1), Self.maximumHeightRatio)
+            : Self.maximumHeightRatio
+    }
+
+    /// Content includes its own padding and, when supplied, the presenter's title scaffold.
+    /// Safe-area clearance belongs to the panel, so it is counted exactly once here.
+    func fitting(
+        contentHeight: CGFloat, containerHeight: CGFloat,
+        safeAreaTop: CGFloat, safeAreaBottom: CGFloat
+    ) -> Self {
+        guard fitsContent, contentHeight.isFinite, contentHeight > 0,
+              containerHeight.isFinite, containerHeight > 0 else { return self }
+        let limit = max(1, min(containerHeight * maximumContentHeightRatio, containerHeight - safeAreaTop))
+        let detent = AppBottomSheetDetent.height(min(ceil(contentHeight + safeAreaBottom), limit))
+        return Self(
+            detents: [detent], initialDetent: detent,
+            showsDragIndicator: showsDragIndicator,
+            allowsInteractiveDismissal: allowsInteractiveDismissal,
+            contentInteraction: contentInteraction, cornerRadius: cornerRadius,
+            fitsContent: true, maximumContentHeightRatio: maximumContentHeightRatio
+        )
     }
 
     private static func sortDetents(
@@ -76,6 +103,73 @@ struct AppBottomSheetConfiguration: Equatable {
         _ right: AppBottomSheetDetent
     ) -> Bool {
         left.sortOrder < right.sortOrder
+    }
+}
+
+private struct AppBottomSheetContentMeasurement: Equatable {
+    var generation = 0
+    var bodyHeight: CGFloat?
+    var headerHeight: CGFloat = 0
+}
+
+private struct AppBottomSheetContentHeightKey: PreferenceKey {
+    static let defaultValue = AppBottomSheetContentMeasurement()
+
+    static func reduce(
+        value: inout AppBottomSheetContentMeasurement,
+        nextValue: () -> AppBottomSheetContentMeasurement
+    ) {
+        let next = nextValue()
+        guard next.bodyHeight != nil || next.headerHeight > 0 else { return }
+        value.generation = next.generation
+        if let height = next.bodyHeight { value.bodyHeight = max(value.bodyHeight ?? 0, height) }
+        value.headerHeight = max(value.headerHeight, next.headerHeight)
+    }
+}
+
+private struct AppBottomSheetMeasurementGenerationKey: EnvironmentKey {
+    static let defaultValue = 0
+}
+
+private extension EnvironmentValues {
+    var appBottomSheetMeasurementGeneration: Int {
+        get { self[AppBottomSheetMeasurementGenerationKey.self] }
+        set { self[AppBottomSheetMeasurementGenerationKey.self] = newValue }
+    }
+}
+
+private struct AppBottomSheetHeightReader: View {
+    var isHeader = false
+    @Environment(\.appBottomSheetMeasurementGeneration) private var generation
+
+    var body: some View {
+        GeometryReader { proxy in
+            Color.clear.preference(
+                key: AppBottomSheetContentHeightKey.self,
+                value: AppBottomSheetContentMeasurement(
+                    generation: generation,
+                    bodyHeight: isHeader ? nil : proxy.size.height,
+                    headerHeight: isHeader ? proxy.size.height : 0
+                )
+            )
+        }
+    }
+}
+
+private struct AppBottomSheetContainerMeasurement: Equatable {
+    var height: CGFloat = 0
+    var safeAreaTop: CGFloat = 0
+    var safeAreaBottom: CGFloat = 0
+}
+
+extension AppBottomSheetConfiguration {
+    /// Compact at ordinary text sizes, expandable for long translations and provider errors.
+    static func signIn(accessibilityText: Bool = false) -> Self {
+        Self(
+            detents: [.height(460), .fraction(0.9)],
+            initialDetent: accessibilityText ? .fraction(0.9) : .height(460),
+            contentInteraction: .scrolls
+        )
     }
 }
 
@@ -107,6 +201,7 @@ private struct AppBottomSheetScaffold<Content: View>: View {
             // Clear of the grab handle (10pt padding + the handle itself).
             .padding(.top, 30)
             .padding(.bottom, AppSpacing.four)
+            .background { AppBottomSheetHeightReader(isHeader: true) }
 
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -130,6 +225,14 @@ private extension AppBottomSheetDetent {
 }
 
 extension View {
+    /// Mark the natural content stack INSIDE a ScrollView, after all of its padding. Do not
+    /// measure the ScrollView's viewport or give the stack a viewport-dependent minimum height.
+    /// Pair with `AppBottomSheetConfiguration(fitsContent: true)`; the presenter measures this
+    /// single mounted tree while hidden, caps its height, then opens it. No duplicate view/tasks.
+    func appBottomSheetContentHeight() -> some View {
+        background { AppBottomSheetHeightReader() }
+    }
+
     /// - Parameters:
     ///   - onDismiss: called as the sheet starts to hide.
     ///   - onDismissed: called once the hide animation has finished, for work that must not run
@@ -174,7 +277,6 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
     let onDismiss: (() -> Void)?
     let onDismissed: (() -> Void)?
     @ViewBuilder let sheetContent: () -> SheetContent
-    @State private var panelState: FloatingPanelState? = .hidden
     @State private var hasPresented = false
     /// A hidden sheet (several sit on every tab) must not re-render its content on each update of
     /// its host.
@@ -182,13 +284,16 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
     /// The panel compares its layout by identity and re-lays the surface out for a new object, so
     /// the layout and the appearance are made once per configuration, not on every update.
     @State private var panelObjects = PanelObjects()
+    @State private var contentMeasurement = AppBottomSheetContentMeasurement()
+    @State private var container = AppBottomSheetContainerMeasurement()
+    @State private var presentationGeneration = 0
+    @State private var presentationTask: Task<Void, Never>?
     /// How long the presentation spring below takes to come to rest.
     private static var presentationSettle: Duration { .milliseconds(450) }
     /// One frame and a little: long enough for freshly mounted content to lay out and report its
     /// size before the panel starts to move.
     private static var contentLayout: Duration { .milliseconds(34) }
-    /// How long the hide below takes to come to rest: the 0.24 s ease-out, or FloatingPanel's
-    /// default spring (response 0.25) on iOS 17 and earlier.
+    /// How long the native 0.24 s dismissal takes to come to rest.
     private static var dismissalSettle: Duration { .milliseconds(300) }
     /// When hidden content is unmounted, counted from the start of the hide.
     private static var contentUnmount: Duration { .milliseconds(400) }
@@ -205,13 +310,13 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
                 // A page popped with its sheet still up: nothing will hide it, so stop holding the
                 // registry (a paywall would otherwise wait for it).
                 guard hasPresented else { return }
+                presentationTask?.cancel()
+                presentationGeneration += 1
+                hasPresented = false
+                panelObjects.move(to: .hidden)
                 coordinator?.unregister(id: id)
             }
             .onChange(of: isPresented) { synchronizePresentation($0) }
-            .onChange(of: panelState) { state in
-                guard state == .tip, isPresented else { return }
-                isPresented = false
-            }
     }
 
     private var panelLayer: some View {
@@ -220,6 +325,8 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
                 panelContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(AppColor.surface)
+                    .environment(\.appBottomSheetMeasurementGeneration, presentationGeneration)
+                    .onPreferenceChange(AppBottomSheetContentHeightKey.self, perform: measureContent)
                     // `sheet.<id>` while presented: UI tests wait for a sheet to open and close.
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier(hasPresented ? "sheet.\(id)" : "")
@@ -228,13 +335,57 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
                         isPresented = false
                     }
             }
-            .floatingPanelState($panelState)
-            .floatingPanelLayout(panelObjects.layout(for: configuration))
+            .floatingPanelLayout(panelObjects.layout(for: resolvedConfiguration))
             .floatingPanelSurfaceAppearance(panelObjects.appearance(cornerRadius: configuration.cornerRadius))
             .floatingPanelGrabberHandlePadding(10)
             .environment(\.appBottomSheetConfiguration, configuration)
             // The layer's controller takes every touch; with no sheet up they belong to the page.
             .allowsHitTesting(hasPresented)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { measureContainer(proxy) }
+                        .onChange(of: proxy.size) { _ in measureContainer(proxy) }
+                        .onChange(of: proxy.safeAreaInsets) { _ in measureContainer(proxy) }
+                }
+            }
+    }
+
+    private var hasContentMeasurement: Bool {
+        contentMeasurement.generation == presentationGeneration && contentMeasurement.bodyHeight != nil
+            && container.height > 0
+    }
+
+    private var resolvedConfiguration: AppBottomSheetConfiguration {
+        // Retain the last layout during dismissal; invalidating its measurement generation must
+        // not replace a fitted anchor with the configured fallback halfway through hiding.
+        guard let height = contentMeasurement.bodyHeight else { return configuration }
+        return configuration.fitting(
+            contentHeight: height + contentMeasurement.headerHeight,
+            containerHeight: container.height,
+            safeAreaTop: container.safeAreaTop, safeAreaBottom: container.safeAreaBottom
+        )
+    }
+
+    private func measureContent(_ measurement: AppBottomSheetContentMeasurement) {
+        guard hasPresented, measurement.generation == presentationGeneration else { return }
+        updateSize { contentMeasurement = measurement }
+    }
+
+    private func measureContainer(_ proxy: GeometryProxy) {
+        let next = AppBottomSheetContainerMeasurement(
+            height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom,
+            safeAreaTop: proxy.safeAreaInsets.top, safeAreaBottom: proxy.safeAreaInsets.bottom
+        )
+        guard container != next else { return }
+        updateSize { container = next }
+    }
+
+    private func updateSize(_ update: () -> Void) {
+        let animates = panelObjects.isVisible && UIView.areAnimationsEnabled && !UIAccessibility.isReduceMotionEnabled
+        var transaction = Transaction(animation: animates ? .spring(response: 0.32, dampingFraction: 1) : nil)
+        transaction.disablesAnimations = !animates
+        withTransaction(transaction, update)
     }
 
     @ViewBuilder private var panelContent: some View {
@@ -250,29 +401,38 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
     private func synchronizePresentation(_ presented: Bool) {
         if presented {
             guard !hasPresented else { return }
+            presentationTask?.cancel()
+            presentationGeneration += 1
+            let generation = presentationGeneration
             hasPresented = true
             let wasMounted = isContentMounted || keepsContentMounted
             isContentMounted = true
             coordinator?.register(id: id) { isPresented = false }
-            Task { @MainActor in
-                // Content sized sheets report their height from the first layout of the content:
-                // it is laid out in the hidden panel first, so the spring starts towards the
-                // height of this content, not the last one shown.
+            presentationTask = Task { @MainActor in
                 if !wasMounted { try? await Task.sleep(for: Self.contentLayout) }
-                guard hasPresented else { return }
-                withAnimation(.spring(response: 0.32, dampingFraction: 1)) {
-                    panelState = panelObjects.layout(for: configuration).initialState
+                // A timing guess alone is insufficient on a busy launch. The actual measurement
+                // must belong to this opening, including when a different sheet just closed.
+                while !panelObjects.isConnected || (configuration.fitsContent && !hasContentMeasurement) {
+                    guard !Task.isCancelled, hasPresented, presentationGeneration == generation else { return }
+                    try? await Task.sleep(for: .milliseconds(16))
                 }
+                guard !Task.isCancelled, hasPresented, presentationGeneration == generation else { return }
+                // Install the measured layout before moving, even if SwiftUI has not propagated
+                // its new environment through the panel's separate hosting controller yet.
+                panelObjects.present(configuration: resolvedConfiguration)
                 // Settled only once the spring has come to rest: the app tour measures a view
                 // inside a sheet only then.
                 try? await Task.sleep(for: Self.presentationSettle)
-                guard hasPresented else { return }
+                guard !Task.isCancelled, hasPresented, presentationGeneration == generation else { return }
                 coordinator?.setMotion(.settled, for: id)
             }
         } else {
             guard hasPresented else { return }
+            presentationTask?.cancel()
+            presentationGeneration += 1
+            let generation = presentationGeneration
             hasPresented = false
-            withAnimation(.easeOut(duration: 0.24)) { panelState = .hidden }
+            panelObjects.move(to: .hidden)
             coordinator?.unregister(id: id)
             onDismiss?()
             let onDismissed = onDismissed
@@ -282,13 +442,18 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
                 // its waiting work still applies.
                 onDismissed?()
                 try? await Task.sleep(for: Self.contentUnmount - Self.dismissalSettle)
-                if !hasPresented { isContentMounted = false }
+                if !hasPresented, presentationGeneration == generation { isContentMounted = false }
             }
         }
     }
 
     private func handleEvent(_ event: AppFloatingPanelCoordinator.Event) {
         switch event {
+        case let .ready(controller):
+            panelObjects.connect(controller)
+        case let .stateChanged(state):
+            guard state == .tip, isPresented else { return }
+            isPresented = false
         case .backdropTapped:
             guard configuration.allowsInteractiveDismissal else { return }
             isPresented = false
@@ -302,10 +467,40 @@ private struct AppBottomSheetModifier<SheetContent: View>: ViewModifier {
 
 @MainActor
 private final class PanelObjects {
+    private weak var controller: FloatingPanelController?
     private var layoutConfiguration: AppBottomSheetConfiguration?
     private var cachedLayout: AppFloatingPanelLayout?
     private var appearanceRadius: CGFloat?
     private var cachedAppearance: SurfaceAppearance?
+
+    var isConnected: Bool { controller != nil }
+    var isVisible: Bool {
+        guard let controller else { return false }
+        return controller.state != .hidden
+    }
+
+    func connect(_ controller: FloatingPanelController) {
+        self.controller = controller
+    }
+
+    func present(configuration: AppBottomSheetConfiguration) {
+        guard let controller else { return }
+        let layout = layout(for: configuration)
+        if controller.layout !== layout {
+            controller.layout = layout
+            controller.invalidateLayout()
+        }
+        move(to: layout.initialState)
+    }
+
+    /// Own motion in UIKit; dragging reports state through the delegate. A second state binding
+    /// would let a delayed SwiftUI update interrupt the native presentation animation.
+    func move(to state: FloatingPanelState) {
+        controller?.move(
+            to: state,
+            animated: UIView.areAnimationsEnabled && !UIAccessibility.isReduceMotionEnabled
+        )
+    }
 
     func layout(for configuration: AppBottomSheetConfiguration) -> AppFloatingPanelLayout {
         if let cachedLayout, layoutConfiguration == configuration { return cachedLayout }
@@ -401,6 +596,8 @@ private extension EnvironmentValues {
 @MainActor
 private final class AppFloatingPanelCoordinator: NSObject, FloatingPanelCoordinator, FloatingPanelControllerDelegate {
     enum Event {
+        case ready(FloatingPanelController)
+        case stateChanged(FloatingPanelState)
         case backdropTapped
         case willBeginDragging
         case didEndDragging
@@ -426,6 +623,10 @@ private final class AppFloatingPanelCoordinator: NSObject, FloatingPanelCoordina
         controller.delegate = self
         controller.backdropView.addGestureRecognizer(backdropTap)
         controller.addPanel(toParent: mainHostingController, animated: false)
+        // `addPanel` shows its initial anchor. Mount offscreen before SwiftUI draws the panel,
+        // then let the modifier open it only after the content has been laid out.
+        controller.move(to: .hidden, animated: false)
+        action(.ready(controller))
     }
 
     func onUpdate<Representable>(
@@ -441,6 +642,22 @@ private final class AppFloatingPanelCoordinator: NSObject, FloatingPanelCoordina
 
     func floatingPanelWillBeginDragging(_ fpc: FloatingPanelController) {
         action(.willBeginDragging)
+    }
+
+    func floatingPanelDidChangeState(_ fpc: FloatingPanelController) {
+        action(.stateChanged(fpc.state))
+    }
+
+    func floatingPanel(
+        _ fpc: FloatingPanelController, animatorForPresentingTo state: FloatingPanelState
+    ) -> UIViewPropertyAnimator {
+        UIViewPropertyAnimator(duration: 0.32, dampingRatio: 1)
+    }
+
+    func floatingPanel(
+        _ fpc: FloatingPanelController, animatorForDismissingWith velocity: CGVector
+    ) -> UIViewPropertyAnimator {
+        UIViewPropertyAnimator(duration: 0.24, curve: .easeOut)
     }
 
     func floatingPanelShouldBeginDragging(_ fpc: FloatingPanelController) -> Bool {

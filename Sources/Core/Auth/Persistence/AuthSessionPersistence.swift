@@ -43,6 +43,15 @@ actor AuthSessionPersistence {
         }
     }
 
+    /// One actor turn reads, merges and saves; another account or token refresh cannot interleave.
+    func updateUser(
+        userID: String,
+        transform: @Sendable (PersistedAuthUser) -> PersistedAuthUser
+    ) throws {
+        guard let session = try load(), session.user.id == userID else { return }
+        try save(session.replacingUser(transform(session.user)))
+    }
+
     func clear() throws {
         try Task.checkCancellation()
         try store.delete(canonicalItem)

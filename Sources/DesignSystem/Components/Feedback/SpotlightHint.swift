@@ -17,6 +17,7 @@ final class SpotlightHintCenter: ObservableObject {
     @Published private(set) var hint: Hint?
 
     private let targets: ProductTourTargets
+    private var presentationID = UUID()
 
     init(targets: ProductTourTargets = .shared) {
         self.targets = targets
@@ -27,8 +28,11 @@ final class SpotlightHintCenter: ObservableObject {
         message: String,
         onTargetTap: (@MainActor () -> Void)? = nil
     ) {
+        let presentationID = UUID()
+        self.presentationID = presentationID
         Task {
             guard let frame = await targets.measure(target),
+                  presentationID == self.presentationID,
                   let bounds = Self.screenBounds,
                   bounds.intersects(frame.rect)
             else { return }
@@ -41,6 +45,7 @@ final class SpotlightHintCenter: ObservableObject {
     }
 
     func dismiss() {
+        presentationID = UUID()
         withAnimation(.easeIn(duration: 0.16)) { hint = nil }
     }
 
@@ -78,17 +83,21 @@ struct SpotlightHintLayer: View {
                 .accessibilityLabel(AppOverlayStrings.close)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { center.dismiss() }
+                .accessibilityIdentifier("spotlight.dismiss")
 
-            RoundedRectangle(cornerRadius: radius, style: .circular)
-                .strokeBorder(AppColor.accent, lineWidth: 2)
-                .frame(width: hole.width, height: hole.height)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    AppHaptics.play(.selection)
-                    center.tapTarget()
-                }
-                .offset(x: hole.minX, y: hole.minY)
-                .accessibilityHidden(true)
+            Button {
+                AppHaptics.play(.selection)
+                center.tapTarget()
+            } label: {
+                RoundedRectangle(cornerRadius: radius, style: .circular)
+                    .strokeBorder(AppColor.accent, lineWidth: 2)
+                    .frame(width: hole.width, height: hole.height)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .offset(x: hole.minX, y: hole.minY)
+            .accessibilityLabel(hint.message)
+            .accessibilityIdentifier("spotlight.target")
 
             ProductTourSingleTapHint(frame: hint.frame, color: AppColor.accent)
 
