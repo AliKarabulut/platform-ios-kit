@@ -27,6 +27,7 @@ struct SpeakButton: View {
     var isDisabled = false
     let playLabel: String
     let stopLabel: String
+    var loadingLabel: String = ""
     let action: @MainActor () -> Void
 
     var body: some View {
@@ -41,6 +42,7 @@ struct SpeakButton: View {
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.38 : 1)
         .accessibilityLabel(isPlaying ? stopLabel : playLabel)
+        .accessibilityValue(isLoading ? loadingLabel : "")
         .accessibilityAddTraits(isPlaying ? .isSelected : [])
     }
 }

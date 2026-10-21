@@ -238,3 +238,12 @@ Reduce Motion); its target is an accessible button (`spotlight.target`), with a 
 surface (`spotlight.dismiss`). Dismissal invalidates pending measurement, so navigation cannot
 resurrect a stale hint. See native guide 96 for settings/overlay composition. Source reviewed only;
 no native build, compilation, typecheck or tests were run for this refinement.
+
+## Selection translation intent (2026-10-22)
+
+`AppTextSelection.translationOperation` describes intent: double-tap sets `lexical`; toolbar,
+selection and whole-block Translate use `plain`. `TextTranslationClient.usesExplicitOperation`
+is opt-in and defaults to false, so existing hosts omit the optional backend `operation` and
+retain their AI behavior. An opted-in host sends the selection intent, never a vendor name.
+The backend owns both ordered chains and all fallback decisions. Source reviewed only; native
+validation remains host-owner work. See guide 98 in `~/ai-documents/rehber/`.

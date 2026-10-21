@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SkeletonPulse<Content: View>: View {
     let accessibilityLabel: String
@@ -85,13 +86,14 @@ struct SkeletonState: View {
 }
 
 struct SkeletonBlock: View {
+    @Environment(\.isSkeletonMask) private var isMask
     var width: CGFloat?
     let height: CGFloat
     let cornerRadius: CGFloat
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius)
-            .fill(AppColor.fillSecondary)
+            .fill(isMask ? Color.white : AppColor.fillSecondary)
             .frame(maxWidth: width == nil ? .infinity : nil)
             .frame(width: width, height: height)
     }
@@ -118,5 +120,95 @@ private struct SkeletonGracePeriod: ViewModifier {
 extension View {
     func skeletonGracePeriod() -> some View {
         modifier(SkeletonGracePeriod())
+    }
+}
+
+/// Immediate placeholders for a page transition. A shared light band crosses only the supplied
+/// placeholder shapes; the base stays visible even before the first animation frame.
+struct SkeletonShimmer<Content: View>: View {
+    let accessibilityLabel: String
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var isVisible = false
+
+    private var animates: Bool {
+        isVisible && scenePhase == .active && !reduceMotion && UIView.areAnimationsEnabled
+    }
+
+    var body: some View {
+        content()
+            .overlay {
+                if animates {
+                    GeometryReader { proxy in
+                        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                            let cycle = context.date.timeIntervalSinceReferenceDate
+                                .truncatingRemainder(dividingBy: 1.5) / 1.5
+                            let progress = layoutDirection == .rightToLeft ? 1 - cycle : cycle
+                            let bandWidth = proxy.size.width * 0.7
+                            LinearGradient(
+                                colors: [.clear, .white.opacity(colorScheme == .dark ? 0.22 : 0.65), .clear],
+                                startPoint: .leading, endPoint: .trailing
+                            )
+                            .frame(width: bandWidth, height: proxy.size.height)
+                            .offset(x: (proxy.size.width + bandWidth) * progress - bandWidth)
+                        }
+                    }
+                    .mask(content().environment(\.isSkeletonMask, true))
+                    .accessibilityHidden(true)
+                }
+            }
+            .onAppear { isVisible = true }
+            .onDisappear { isVisible = false }
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityLabel)
+            .accessibilityAddTraits(.updatesFrequently)
+    }
+}
+
+/// A text-sized placeholder with a bounded fractional width and the host's actual type role.
+struct SkeletonTextLine: View {
+    var widthFraction: CGFloat = 1
+    var role: AppType.Role = AppType.body
+    var alignment: Alignment = .leading
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let height = role.lineHeight * AppType.scale(for: dynamicTypeSize, textStyle: role.textStyle)
+        GeometryReader { proxy in
+            SkeletonBlock(
+                width: proxy.size.width * min(1, max(0, widthFraction)),
+                height: height, cornerRadius: min(6, height / 2)
+            )
+            .frame(maxWidth: .infinity, alignment: alignment)
+        }
+        .frame(height: height)
+    }
+}
+
+/// An opaque mask keeps the shimmer legible even when the host's placeholder fill is translucent.
+/// Aspect-ratio artwork placeholders can use this shape without a fixed block height.
+struct SkeletonShape: View {
+    let cornerRadius: CGFloat
+    @Environment(\.isSkeletonMask) private var isMask
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(isMask ? Color.white : AppColor.fillSecondary)
+    }
+}
+
+private struct SkeletonMaskKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var isSkeletonMask: Bool {
+        get { self[SkeletonMaskKey.self] }
+        set { self[SkeletonMaskKey.self] = newValue }
     }
 }
