@@ -176,7 +176,7 @@ and when. The pattern: `~/ai-documents/rehber/94-native-swiftui-uygulama-temeli.
 | `NarrationClipMemo` | `Core/Audio/NarrationClipMemo.swift` | Remembers which clip `/narration/synthesize` answered for a text, per signed-in user and voice; a repeat — also offline — plays the cached file with no request. Answers only while the audio file is on disk. Pass `memo` and `memoContext` in `SelectionNarrationDependencies`. |
 | `AudioPrefetcher` | `Core/Audio/AudioPrefetcher.swift` | `prefetch(urls:)` (known audio URLs, e.g. a read-aloud's full audio) and `prefetchRemembered(texts:language:context:)` (the next cards' words this user already heard). Never asks for a new clip: that would charge the allowance for a text nobody tapped. |
 | Playback | `Core/Audio/NarrationOutput.swift` | One output per app: a clip plays from its local file (`AVAudioPlayer`), a full-audio range streams through one reused `AVPlayer` (`playStream(fromMS:toMS:)`), the device voice is the fallback. |
-| `MediaCache` | `Core/Storage/MediaCache.swift` | `sizeBytes()` and `clear()` of all of the above; a "clear cache" row calls it; `DevelopmentReset` runs it. |
+| `MediaCache` | `Core/Storage/MediaCache.swift` | `sizeBytes()` and `clear()` of all of the above; a "clear cache" row calls it; `DevelopmentReset` runs it. Clear cancels queued/running image work and invalidates old disk writers, so late image/audio downloads cannot restore cleared files. New requests may cache media again. |
 
 ## Layout
 

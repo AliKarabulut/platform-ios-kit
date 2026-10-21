@@ -12,8 +12,13 @@ actor NarrationAudioCache {
     }
 
     func resolve(_ remoteURL: URL) async throws -> URL {
-        try Task.checkCancellation()
         let generation = await diskCache.currentGeneration()
+        return try await resolve(remoteURL, generation: generation)
+    }
+
+    private func resolve(_ remoteURL: URL, generation: UUID) async throws -> URL {
+        try Task.checkCancellation()
+        guard generation == (await diskCache.currentGeneration()) else { throw CancellationError() }
         if let cached = await diskCache.file(for: remoteURL, kind: .audio) {
             return cached
         }
@@ -39,13 +44,14 @@ actor NarrationAudioCache {
     }
 
     func prefetch(_ remoteURL: URL) async {
+        let generation = await diskCache.currentGeneration()
         guard !prefetching.contains(remoteURL),
               await !diskCache.contains(remoteURL, kind: .audio),
               !prefetching.contains(remoteURL)
         else { return }
         prefetching.insert(remoteURL)
         Task {
-            _ = try? await self.resolve(remoteURL)
+            _ = try? await self.resolve(remoteURL, generation: generation)
             self.finishPrefetch(remoteURL)
         }
     }

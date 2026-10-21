@@ -206,6 +206,7 @@ final class RemoteImageLoader {
         let generation = generation
         let task = Task<UIImage, Error>(priority: priority) {
             defer { if generation == self.generation { self.decodes[key] = nil } }
+            try Task.checkCancellation()
             let data = try await self.data(for: key.url)
             try Task.checkCancellation()
             let request = key.request
